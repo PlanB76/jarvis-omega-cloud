@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
-  <title>NEURALOG · J.A.R.V.I.S.</title>
+  <title>NEURALOG</title>
   <style>
     :root {
       --bg: #020307;
@@ -368,7 +368,7 @@
 
   <!-- Minimal PIN Gate (only when unauthenticated on Cloud/remote) -->
   <div id="pinGate" class="hidden">
-    <div class="pin-brand">NEURALOG · J.A.R.V.I.S.</div>
+    <div class="pin-brand">NEURALOG</div>
     <form id="pinForm" autocomplete="off">
       <input id="pinInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required />
       <div id="pinErr"></div>
@@ -379,15 +379,15 @@
   <!-- Main Stage -->
   <main id="stage">
     <div id="coreWrap">
-      <canvas id="coreCanvas" aria-label="NEURALOG JARVIS 3D Core"></canvas>
-      <div id="wordmark">NEURALOG · J.A.R.V.I.S.</div>
+      <canvas id="coreCanvas" aria-label="NEURALOG 3D Core"></canvas>
+      <div id="wordmark">NEURALOG</div>
       <div id="statusLine">TOCCA IL NUCLEO · VOCE H24</div>
     </div>
 
     <!-- Simple Command Line + Response Zone (Chat Mode ONLY) -->
     <section id="chatZone">
       <form id="cmdForm" autocomplete="off">
-        <input id="cmdInput" type="text" placeholder="Scrivi a NEURALOG JARVIS (Web OSINT · Drive · Swarm)..." />
+        <input id="cmdInput" type="text" placeholder="Scrivi a NEURALOG (OSINT · Drive · Deep Research · Swarm)..." />
         <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
       </form>
       <div id="replyBox">
@@ -543,13 +543,57 @@
           analyser.fftSize = 256;
           src.connect(analyser);
           const buf = new Uint8Array(analyser.frequencyBinCount);
+          // Barge-In Duplex (VOmHhN6hBoQ clean-room + pipecat BSD-2) & Opt-In Double-Clap (2NKpA6smfwg clean-room)
+          let bargeStreak = 0;
+          let lastClapMs = 0;
+          let prevPeak = 0;
+          let lastClapTriggerMs = 0;
           const tick = () => {
             if (!micStream || !analyser) return;
             analyser.getByteFrequencyData(buf);
             let sum = 0;
-            for (let i = 0; i < buf.length; i++) sum += buf[i];
+            let peak = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = buf[i];
+              sum += v;
+              if (v > peak) peak = v;
+            }
             const lvl = Math.min(1, (sum / buf.length) / 72);
             if (!isSpeaking) core?.setAudioLevel(lvl);
+
+            // Real-time Barge-In: only when user explicitly activated VOCE H24 and speaks firmly over TTS
+            if (voiceH24Active && isSpeaking) {
+              if (lvl > 0.56) {
+                bargeStreak++;
+                if (bargeStreak >= 7) {
+                  bargeStreak = 0;
+                  stopSpeaking();
+                  setStatus('● INTERROTTO · TI ASCOLTO', 'listening');
+                  scheduleListenRestart(180);
+                }
+              } else {
+                bargeStreak = Math.max(0, bargeStreak - 1);
+              }
+            } else {
+              bargeStreak = 0;
+            }
+
+            // Opt-in Double-Clap welcome routine (ONLY while VOCE H24 is ON and idle; zero hidden listening)
+            if (voiceH24Active && mode === 'voice' && !isSpeaking && !isBusy) {
+              const nowMs = performance.now();
+              if (peak > 228 && prevPeak < 155) {
+                if (lastClapMs > 0 && (nowMs - lastClapMs) >= 180 && (nowMs - lastClapMs) <= 580 && (nowMs - lastClapTriggerMs) > 5000) {
+                  lastClapMs = 0;
+                  lastClapTriggerMs = nowMs;
+                  core?.pulseBurst();
+                  setStatus('◈ DOPPIO BATTITO · BENVENUTO', 'osint');
+                  sendQuery('routine benvenuto', true);
+                } else {
+                  lastClapMs = nowMs;
+                }
+              }
+            }
+            prevPeak = peak;
             micRaf = requestAnimationFrame(tick);
           };
           tick();

@@ -4,9 +4,10 @@
 Source: https://github.com/AndreaBuzzatti/jarvis  
 Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `personale.js`, `personalizza/` templates & quick-notes UX concept.
 
-## 2. NEURALOG SUPER JARVIS v12.0 — Selected Permissive Open-Source Fusions (MIT / Apache-2.0)
+## 2. NEURALOG v13.0 APEX — 24 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
 
-| Repository | Forge | License (SPDX) | URL | Pattern / Capability Fused |
+### Wave 1 (v12.0 — 12 Repositories)
+| Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
 |---|---|---|---|---|
 | `open-jarvis/OpenJarvis` | GitHub | `Apache-2.0` | https://github.com/open-jarvis/OpenJarvis | Local-first personal AI framework & multi-engine abstraction |
 | `microsoft/JARVIS` | GitHub | `MIT` | https://github.com/microsoft/JARVIS | 4-stage cognitive pipeline (`Plan -> Select -> Execute -> Synthesize`) |
@@ -15,17 +16,34 @@ Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `per
 | `SAGAR-TAMANG/ultron-by-sagar-builds` | GitHub | `MIT` | https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds | Ultron autonomous multi-step planner |
 | `eadmin2/jarvis_ai` | GitHub | `MIT` | https://github.com/eadmin2/jarvis_ai | Voice assistant & holographic HUD interaction architecture |
 | `Prescott-Data/jarviscore-framework` | GitHub | `Apache-2.0` | https://github.com/Prescott-Data/jarviscore-framework | Peer-fleet capability discovery & Shared Task Ledger |
-| `ashwinsingh2007/J.A.R.V.I.S` | GitHub | `MIT` | https://github.com/ashwinsingh2007/J.A.R.V.I.S | Multi-persona switcher (`JARVIS` / `ULTRON` / `EDITH` / `FRIDAY`) |
+| `ashwinsingh2007/J.A.R.V.I.S` | GitHub | `MIT` | https://github.com/ashwinsingh2007/J.A.R.V.I.S | Multi-persona switcher |
 | `Tiyatrotist/E.D.I.T.H` | GitHub | `MIT` | https://github.com/Tiyatrotist/E.D.I.T.H | Multimodal Windows assistant & multi-provider LLM pool |
 | `lucy971326/EDITH-Harness` | GitHub | `MIT` | https://github.com/lucy971326/EDITH-Harness | Plugin-first runtime & execution steering |
 | `yassinehatouf/ultron` | GitLab | `MIT` | https://gitlab.com/yassinehatouf/ultron | Zero-dependency local daemon sandbox allowlist |
 | `mfkr0001/open-ultron` | GitLab | `Apache-2.0` | https://gitlab.com/mfkr0001/open-ultron | GitLab OpenUltron ecosystem reference |
 
-*Architecture inspiration (no third-party source code copied):* Spencer Ryan — *"building jarvis in your pocket"* (`https://youtube.com/shorts/kC4Ojx1rPSw`, M5Stack Stopwatch ESP32-S3, LAN → BLE → Tailscale/Cloud WAN redundancy, Qwen 3.8 27B vs GPT-OSS 120B complexity routing).
+### Wave 2 (v13.0 — 12 Additional Repositories)
+| Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
+|---|---|---|---|---|
+| `NousResearch/hermes-agent` | GitHub | `MIT` | https://github.com/NousResearch/hermes-agent | Self-growing autonomous agent & skill synthesis |
+| `ruvnet/ruflo` | GitHub | `MIT` | https://github.com/ruvnet/ruflo | Multi-agent swarm federation & adaptive memory |
+| `mem0ai/mem0` | GitHub | `Apache-2.0` | https://github.com/mem0ai/mem0 | Production long-term memory architecture |
+| `openinterpreter/openinterpreter` | GitHub | `Apache-2.0` | https://github.com/openinterpreter/openinterpreter | Local code/shell operator execution pattern |
+| `FoundationAgents/OpenManus` | GitHub | `MIT` | https://github.com/FoundationAgents/OpenManus | Autonomous multi-tool agent loop |
+| `danielmiessler/Fabric` | GitHub | `MIT` | https://github.com/danielmiessler/Fabric | Modular cognitive prompt patterns (`extract_wisdom`, `red_team_audit`, etc.) |
+| `78/xiaozhi-esp32` | GitHub | `MIT` | https://github.com/78/xiaozhi-esp32 | MCP-based ESP32-S3 voice & camera vision gateway |
+| `pipecat-ai/pipecat` | GitHub | `BSD-2-Clause` | https://github.com/pipecat-ai/pipecat | Real-time voice pipeline, VAD & natural barge-in |
+| `leon-ai/leon` | GitHub | `MIT` | https://github.com/leon-ai/leon | Modular personal assistant skill engine |
+| `livekit/agents` | GitHub | `Apache-2.0` | https://github.com/livekit/agents | Real-time duplex voice turn-detection |
+| `langchain-ai/open_deep_research` | GitHub | `MIT` | https://github.com/langchain-ai/open_deep_research | Multi-step parallel OSINT deep research supervisor |
+| `google-gemini/live-api-web-console` | GitHub | `Apache-2.0` | https://github.com/google-gemini/live-api-web-console | Gemini Multimodal Live duplex WebSocket reference |
 
-## MIT License Text
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+## Clean-Room Strategy Inspirations (ZERO code copied from non-permissive/AGPL repos)
+- Spencer Ryan — *"building jarvis in your pocket"* (`https://youtube.com/shorts/kC4Ojx1rPSw`): M5Stack ESP32-S3 triple transport redundancy & complexity routing.
+- Eric Tech — *"I Built JARVIS with Gemini Live (You Can Interrupt It)"* (`https://www.youtube.com/watch?v=VOmHhN6hBoQ`): clean-room implementation of real-time barge-in, 5-folder Second Brain, async sub-agent operator & routines. *(Note: `EricTechPro/jarvis` is AGPL-3.0 and was NOT cloned or copied).*
+- Neural Stack — *"Build Your Own Jarvis & Ultron Ai Assistant"* (`https://www.youtube.com/shorts/2NKpA6smfwg`): clean-room opt-in double-clap trigger & welcome routine. *(Note: `hectorg2211/jarvis` has no license and was NOT cloned or copied).*
 
-## Apache License 2.0
-Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+## License Summaries
+- **MIT License:** Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files to deal in the Software without restriction, including the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, subject to including copyright and permission notices. PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+- **Apache License 2.0:** Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
+- **BSD 2-Clause License:** Redistribution and use in source and binary forms, with or without modification, are permitted provided that copyright notices and disclaimers are retained. PROVIDED "AS IS", WITHOUT EXPRESS OR IMPLIED WARRANTIES.

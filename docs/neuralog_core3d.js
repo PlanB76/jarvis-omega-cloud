@@ -84,12 +84,13 @@
     const onTap = typeof opts.onTap === 'function' ? opts.onTap : null;
 
     let state = 'idle';
-    let activePersona = 'jarvis';
+    let activePersona = 'neuralog';
     const PERSONA_THEMES = {
-      jarvis: { core: [255, 214, 130], primary: [240, 170, 70], secondary: [0, 215, 255], glow: [240, 160, 50], pulse: [255, 240, 195] },
-      ultron: { core: [255, 190, 150], primary: [255, 77, 26], secondary: [255, 36, 56], glow: [255, 58, 20], pulse: [255, 232, 210] },
-      edith:  { core: [190, 255, 255], primary: [0, 229, 255], secondary: [72, 149, 255], glow: [0, 200, 255], pulse: [240, 255, 255] },
-      friday: { core: [196, 255, 226], primary: [53, 242, 160], secondary: [0, 210, 220], glow: [40, 220, 145], pulse: [240, 255, 246] },
+      neuralog: { core: [255, 214, 130], primary: [240, 170, 70], secondary: [0, 215, 255], glow: [240, 160, 50], pulse: [255, 240, 195] },
+      jarvis:   { core: [255, 214, 130], primary: [240, 170, 70], secondary: [0, 215, 255], glow: [240, 160, 50], pulse: [255, 240, 195] },
+      ultron:   { core: [255, 190, 150], primary: [255, 77, 26], secondary: [255, 36, 56], glow: [255, 58, 20], pulse: [255, 232, 210] },
+      edith:    { core: [190, 255, 255], primary: [0, 229, 255], secondary: [72, 149, 255], glow: [0, 200, 255], pulse: [240, 255, 255] },
+      friday:   { core: [196, 255, 226], primary: [53, 242, 160], secondary: [0, 210, 220], glow: [40, 220, 145], pulse: [240, 255, 246] },
     };
     let targetAudio = 0;
     let smoothAudio = 0;
@@ -266,7 +267,7 @@
       const t = ts * 0.001;
 
       const baseTarget = PALETTES[state] || PALETTES.idle;
-      const pTheme = PERSONA_THEMES[activePersona] || PERSONA_THEMES.jarvis;
+      const pTheme = PERSONA_THEMES[activePersona] || PERSONA_THEMES.neuralog;
       const target = state === 'idle'
         ? { ...baseTarget, ...pTheme }
         : state === 'speaking'
@@ -399,7 +400,8 @@
         state = PALETTES[nextState] ? nextState : 'idle';
       },
       setPersona(key) {
-        const k = String(key || '').toLowerCase();
+        const raw = String(key || '').toLowerCase();
+        const k = raw === 'jarvis' ? 'neuralog' : raw;
         if (PERSONA_THEMES[k]) {
           activePersona = k;
           targetAudio = Math.max(targetAudio, 0.85);

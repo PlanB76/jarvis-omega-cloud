@@ -10,7 +10,7 @@
  * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
  * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '12.0-super-jarvis-cloud';
+const VERSION = '13.0-neuralog-apex-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -738,8 +738,9 @@ async function tryAutoCaptureFact(env, userMsg) {
 }
 
 const CLOUD_PERSONAS = {
-  jarvis: { key: 'jarvis', name: 'JARVIS', wordmark: 'NEURALOG · J.A.R.V.I.S.', colorHex: '#f0aa46' },
-  ultron: { key: 'ultron', name: 'ULTRON', wordmark: 'NEURALOG · U.L.T.R.O.N.', colorHex: '#ff4d1a' },
+  neuralog: { key: 'neuralog', name: 'NEURALOG', wordmark: 'NEURALOG', colorHex: '#f0aa46' },
+  jarvis: { key: 'neuralog', name: 'NEURALOG', wordmark: 'NEURALOG', colorHex: '#f0aa46' },
+  ultron: { key: 'ultron', name: 'ULTRON', wordmark: 'NEURALOG · ULTRON', colorHex: '#ff4d1a' },
   edith:  { key: 'edith',  name: 'E.D.I.T.H.', wordmark: 'NEURALOG · E.D.I.T.H.', colorHex: '#00e5ff' },
   friday: { key: 'friday', name: 'F.R.I.D.A.Y.', wordmark: 'NEURALOG · F.R.I.D.A.Y.', colorHex: '#35f2a0' },
 };
