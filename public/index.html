@@ -669,6 +669,13 @@
             } catch {}
           }
           if (!ww.text) {
+            if (!fromVoice) $('cmdInput').value = '';
+            if (ww.persona === 'neuralog') $('wordmark').textContent = 'NEURALOG';
+            else if (ww.persona === 'edith') $('wordmark').textContent = 'NEURALOG · E.D.I.T.H.';
+            else if (ww.persona === 'ultron') $('wordmark').textContent = 'NEURALOG · ULTRON';
+            else if (ww.persona === 'friday') $('wordmark').textContent = 'NEURALOG · F.R.I.D.A.Y.';
+            else if (ww.persona === 'karen') $('wordmark').textContent = 'NEURALOG · K.A.R.E.N.';
+            else if (ww.persona === 'jocasta') $('wordmark').textContent = 'NEURALOG · J.O.C.A.S.T.A.';
             core?.pulseBurst();
             const ack = ww.persona === 'edith' ? 'E.D.I.T.H. in linea, dimmi.'
               : ww.persona === 'ultron' ? 'Modalità Thor attiva. Dimmi la missione.'
