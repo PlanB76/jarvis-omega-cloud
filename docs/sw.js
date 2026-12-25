@@ -1,16 +1,11 @@
-const CACHE_NAME = 'jarvis-omega-mark2-v7-0';
+const CACHE_NAME = 'neuralog-jarvis-v11-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './telefono.html',
-  './styles.css',
+  './console.html',
+  './neuralog_core3d.js',
   './config.js',
-  './app.js',
-  './globo.js',
-  './globo_dati.json',
-  './suoni.js',
-  './casa3d.js',
-  './personale.js',
   './manifest.json',
   './icon-jarvis.svg',
 ];
@@ -30,23 +25,18 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== 'GET') return;
-  if (url.pathname.includes('/api/')) return;
-  if (url.origin !== self.location.origin) return;
-
+  const req = event.request;
+  if (req.method !== 'GET' || req.url.includes('/api/')) return;
+  // Network-first so minimalist UI & 3D core always stay fresh on reload
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const net = fetch(event.request)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || net;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });
