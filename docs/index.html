@@ -235,6 +235,7 @@
 
   <script src="./config.js"></script>
   <script src="./neuralog_device_bridge.js"></script>
+  <script src="./neuralog_voice_engine.js"></script>
   <script src="./neuralog_core3d.js"></script>
   <script>
     (() => {
@@ -251,6 +252,7 @@
       let isSpeaking = false;
       let chatMuted = false;
       let chatOpen = false;
+      let lastDetectedLang = 'auto';
       let recognition = null;
       let restartTimer = null;
       let micStream = null;
@@ -476,7 +478,7 @@
         const p = fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean }),
+          body: JSON.stringify({ text: clean, lang: lastDetectedLang || 'auto' }),
         }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         audioQueue.push({ p, text: clean });
         drainAudioQueue(gen);
@@ -961,11 +963,39 @@
         if (voiceH24Active) return;
         if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
         unlockAudio();
+        window.NeuralogVoice?.unlockAudio?.();
         voiceH24Active = true;
         $('btnVoice').classList.add('mic-on');
         $('btnVoice').textContent = '● IN ASCOLTO';
-        setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
+        setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
         window.NeuralogDevice?.acquireWakeLock?.();
+
+        // v19.0 Primary: Universal Adaptive VAD + Groq whisper-large-v3-turbo (99+ languages, Brave/Safari/Chrome/Android!)
+        if (window.NeuralogVoice?.supported?.()) {
+          const okVad = await window.NeuralogVoice.startVadListening({
+            isLocal: IS_LOCAL,
+            apiFetch,
+            isSpeakingFn: () => isSpeaking,
+            isBusyFn: () => isBusy,
+            onLevel: (lvl) => core?.setAudioLevel(lvl),
+            onStatus: (txt, st) => { if (voiceH24Active && !isSpeaking) setStatus(txt, st); },
+            onBargeIn: () => {
+              stopSpeaking();
+              setStatus('● INTERROTTA · TI ASCOLTO', 'listening');
+            },
+            onDoubleClap: () => {
+              core?.pulseBurst();
+              setStatus('◈ DOPPIO BATTITO · BENVENUTO', 'osint');
+              sendQuery('routine benvenuto', true);
+            },
+            onTranscript: (txt, detectedLang) => {
+              lastDetectedLang = detectedLang || 'auto';
+              sendQuery(txt, true);
+            },
+          });
+          if (okVad) return;
+        }
+        // Fallback: Browser Web SpeechRecognition
         await startMicMeter();
         startRecognitionOnce();
       }
@@ -976,6 +1006,7 @@
           voiceH24Active = false;
           clearTimeout(restartTimer);
           stopSpeaking();
+          window.NeuralogVoice?.stopVadListening?.();
           stopMicMeter();
           window.NeuralogDevice?.releaseWakeLock?.();
           if (recognition) { try { recognition.abort(); } catch {} recognition = null; }
@@ -991,8 +1022,6 @@
         if (micAutoTried) return;
         micAutoTried = true;
         if (localStorage.getItem(LISTEN_PREF_KEY) === 'off') return;
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) return;
         try {
           if (navigator.permissions?.query) {
             const p = await navigator.permissions.query({ name: 'microphone' });
