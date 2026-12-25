@@ -371,7 +371,7 @@
           const d = await r.json();
           const nr = d.neuroRoute || {};
           $('ragRoute').textContent = `${nr.triune || 'CORTEX'} · ${nr.lobe || ''} · ${nr.neurotransmitter || ''} · Onda ${nr.eegWave || ''}`;
-          $('ragBody').textContent = d.answer || d.contextText || d.error || 'Nessun risultato.';
+          $('ragBody').textContent = String(d.answer || d.contextText || d.error || 'Nessun risultato.').replace(/\*\*/g, '');
         } catch (err) {
           $('ragBody').textContent = `Errore GraphRAG: ${err.message}`;
         }
