@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neuralog-v21-0';
+const CACHE_NAME = 'neuralog-v21-1';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,10 +6,10 @@ const SHELL_ASSETS = [
   './pocket.html',
   './ncm.html',
   './console.html',
-  './neuralog_core3d.js',
-  './neuralog_device_bridge.js',
-  './neuralog_voice_engine.js',
-  './config.js',
+  './neuralog_core3d.js?v=21.1',
+  './neuralog_device_bridge.js?v=21.1',
+  './neuralog_voice_engine.js?v=21.1',
+  './config.js?v=21.1',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -33,8 +33,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || req.url.includes('/api/')) return;
+  const isFreshAsset = /\.(html|js)(\?|$)/i.test(req.url) || req.mode === 'navigate';
   event.respondWith(
-    fetch(req)
+    fetch(req, isFreshAsset ? { cache: 'no-store' } : undefined)
       .then((res) => {
         if (res && res.ok) {
           const clone = res.clone();

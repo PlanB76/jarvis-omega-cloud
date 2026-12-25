@@ -118,6 +118,7 @@
     #statusLine.listening { color: var(--cyan); }
     #statusLine.osint { color: var(--ultron); }
     #statusLine.speaking { color: var(--gold); }
+    #statusLine.error { color: #ff6b6b; font-weight: 700; }
     #micMeter {
       width: 120px; height: 4px; margin-top: 8px; border-radius: 999px;
       background: rgba(0, 229, 255, 0.14); overflow: hidden;
@@ -274,10 +275,10 @@
     <button id="btnInstall" class="dock-btn hidden" type="button">+ APP</button>
   </nav>
 
-  <script src="./config.js"></script>
-  <script src="./neuralog_device_bridge.js"></script>
-  <script src="./neuralog_voice_engine.js"></script>
-  <script src="./neuralog_core3d.js"></script>
+  <script src="./config.js?v=21.1"></script>
+  <script src="./neuralog_device_bridge.js?v=21.1"></script>
+  <script src="./neuralog_voice_engine.js?v=21.1"></script>
+  <script src="./neuralog_core3d.js?v=21.1"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -1118,20 +1119,39 @@
         mb.classList.remove('hidden');
       }
 
-      function setMicUiOff(statusMsg = 'DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO') {
+      function setMicUiOff(statusMsg = 'DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', isError = false) {
         voiceH24Active = false;
         $('btnVoice').classList.remove('mic-on');
         $('btnVoice').textContent = '🎙 ASCOLTO';
         $('btnVision')?.classList.remove('vision-on');
         $('micMeter')?.classList.add('hidden');
         if ($('micMeterFill')) $('micMeterFill').style.width = '6%';
-        setStatus(statusMsg, 'idle');
+        setStatus(statusMsg, isError ? 'error' : 'idle');
       }
 
-      async function startGroqVadFallback() {
+      function showMicDiagnosticError(res) {
+        const msg = res?.message || 'MICROFONO NON DISPONIBILE';
+        setMicUiOff(`⚠ ${msg}`, true);
+        setChatOpen(true);
+        $('replyText').classList.remove('placeholder');
+        let hint = 'Controlla le impostazioni microfono del browser e del dispositivo.';
+        if (res?.code === 'not_allowed') {
+          hint = 'Tocca l’icona del lucchetto/impostazioni nella barra degli indirizzi del browser, imposta "Microfono → Consenti" e ripremi doppio tap sul logo o "🎙 ASCOLTO".';
+        } else if (res?.code === 'busy') {
+          hint = 'Un’altra app (chiamata, registratore, Meet/Zoom/WhatsApp) sta usando il microfono. Chiudila e riprova.';
+        } else if (res?.code === 'no_device') {
+          hint = 'Nessun microfono attivo rilevato sul dispositivo. Verifica che sia collegato e abilitato nel sistema operativo.';
+        } else if (res?.code === 'insecure_context') {
+          hint = 'Il microfono richiede HTTPS sicuro. Apri https://mircopregnolato.it/jarvis/ oppure l’app Android NEURALOG.';
+        }
+        $('replyText').textContent = `⚠ Impossibile attivare il microfono: ${msg}\n\n${hint}${res?.rawError ? `\n\nDettaglio tecnico: ${res.rawError}` : ''}`;
+      }
+
+      async function startGroqVadFallback(existingStream = null) {
         const vadRes = await window.NeuralogVoice.startVadListening({
           isLocal: IS_LOCAL,
           apiFetch,
+          existingStream,
           isSpeakingFn: () => isSpeaking,
           isBusyFn: () => isBusy,
           onLevel: (lvl) => {
@@ -1235,14 +1255,29 @@
             }
 
             if (liveRes && liveRes.code !== 'live_fallback' && liveRes.code !== 'unsupported') {
-              setMicUiOff(`⚠ ${liveRes.message || 'MICROFONO NON DISPONIBILE'}`);
+              showMicDiagnosticError(liveRes);
+              return;
+            }
+            // Reuse already-open mic stream when falling back to Groq VAD!
+            if (liveRes?.code === 'live_fallback' && liveRes.stream && window.NeuralogVoice?.startVadListening) {
+              const vadRes = await startGroqVadFallback(liveRes.stream);
+              if (vadRes?.ok) {
+                voiceH24Active = true;
+                $('btnVoice').classList.add('mic-on');
+                $('btnVoice').textContent = '● IN ASCOLTO';
+                $('micMeter')?.classList.remove('hidden');
+                window.NeuralogDevice?.acquireWakeLock?.();
+                setStatus(vadRes.audioState === 'suspended' ? 'DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO' : '● IN ASCOLTO · GROQ POLIGLOTTA', vadRes.audioState === 'suspended' ? 'idle' : 'listening');
+                return;
+              }
+              showMicDiagnosticError(vadRes);
               return;
             }
           }
 
           // v19.1 FALLBACK: Universal PCM 16kHz WAV + 500ms Pre-Roll + Groq whisper-large-v3-turbo (99+ languages)
           if (window.NeuralogVoice?.startVadListening) {
-            const vadRes = await startGroqVadFallback();
+            const vadRes = await startGroqVadFallback(null);
             if (vadRes?.ok) {
               voiceH24Active = true;
               $('btnVoice').classList.add('mic-on');
@@ -1257,7 +1292,7 @@
               return;
             }
             if (vadRes && vadRes.code !== 'unsupported') {
-              setMicUiOff(`⚠ ${vadRes.message || 'MICROFONO NON DISPONIBILE'}`);
+              showMicDiagnosticError(vadRes);
               return;
             }
           }
@@ -1304,6 +1339,13 @@
           await startVoiceH24(true);
         }
       }
+
+      // Native Android APK permission callback hook
+      window.addEventListener('neuralog-mic-granted', () => {
+        if (!voiceH24Active && !startingVoice) {
+          startVoiceH24(true);
+        }
+      });
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
       $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));

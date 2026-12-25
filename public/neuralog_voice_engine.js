@@ -135,19 +135,45 @@
   function mapMicError(err) {
     const name = String(err?.name || '');
     const msg = String(err?.message || '');
+    const rawError = `${name || 'Error'}: ${msg}`.trim().slice(0, 120);
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission|denied|not allowed/i.test(msg)) {
-      return { ok: false, code: 'not_allowed', message: 'MICROFONO NEGATO · CONSENTI DAL BROWSER' };
+      return { ok: false, code: 'not_allowed', rawError, message: 'MICROFONO NEGATO · CONSENTI DAL BROWSER' };
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /not found|no device/i.test(msg)) {
-      return { ok: false, code: 'no_device', message: 'NESSUN MICROFONO TROVATO SUL DEVICE' };
+      return { ok: false, code: 'no_device', rawError, message: 'NESSUN MICROFONO TROVATO SUL DEVICE' };
     }
     if (name === 'NotReadableError' || name === 'TrackStartError' || /could not start|busy|in use/i.test(msg)) {
-      return { ok: false, code: 'busy', message: 'MICROFONO OCCUPATO DA UN ALTRA APP' };
+      return { ok: false, code: 'busy', rawError, message: 'MICROFONO OCCUPATO DA UN ALTRA APP' };
     }
     if (name === 'SecurityError' || /secure context|https/i.test(msg)) {
-      return { ok: false, code: 'insecure_context', message: 'SERVE HTTPS PER ATTIVARE IL MICROFONO' };
+      return { ok: false, code: 'insecure_context', rawError, message: 'SERVE HTTPS PER ATTIVARE IL MICROFONO' };
     }
-    return { ok: false, code: 'mic_error', message: (msg || 'ERRORE ATTIVAZIONE MICROFONO').slice(0, 64).toUpperCase() };
+    return { ok: false, code: 'mic_error', rawError, message: (msg || 'ERRORE ATTIVAZIONE MICROFONO').slice(0, 64).toUpperCase() };
+  }
+
+  async function acquireMicrophoneStream() {
+    try {
+      const s1 = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      return { ok: true, stream: s1 };
+    } catch (err1) {
+      const name1 = String(err1?.name || '');
+      if (name1 === 'NotAllowedError' || name1 === 'PermissionDeniedError' || name1 === 'SecurityError') {
+        return mapMicError(err1);
+      }
+      // Retry with bare { audio: true } for drivers/devices that reject constraints
+      try {
+        const s2 = await navigator.mediaDevices.getUserMedia({ audio: true });
+        return { ok: true, stream: s2 };
+      } catch (err2) {
+        return mapMicError(err2);
+      }
+    }
   }
 
   function isGarbageTranscript(txt, avgRms = 1) {
@@ -367,21 +393,14 @@
       return null;
     })();
 
-    const micPromise = navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-      },
-    });
+    const micPromise = acquireMicrophoneStream();
 
-    const [micSettled, tokSettled] = await Promise.allSettled([micPromise, tokenPromise]);
-    if (micSettled.status === 'rejected') {
-      return mapMicError(micSettled.reason);
+    const [micRes, tokRes] = await Promise.all([micPromise, tokenPromise]);
+    if (!micRes?.ok || !micRes.stream) {
+      return micRes?.ok === false ? micRes : { ok: false, code: 'mic_error', message: 'ERRORE ATTIVAZIONE MICROFONO' };
     }
-    const stream = micSettled.value;
-    const tok = tokSettled.status === 'fulfilled' ? tokSettled.value : null;
+    const stream = micRes.stream;
+    const tok = tokRes || null;
 
     const track = stream.getAudioTracks().find((t) => t.readyState === 'live');
     if (!track) {
@@ -390,8 +409,8 @@
     }
 
     if (!tok?.ok || !tok?.token || !tok?.wsUrl) {
-      stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-      return { ok: false, code: 'live_fallback', message: 'LIVE NON DISPONIBILE · USO GROQ' };
+      // CRITICAL: keep mic stream alive so Groq fallback reuses it without a second getUserMedia!
+      return { ok: false, code: 'live_fallback', stream, message: 'LIVE NON DISPONIBILE · USO GROQ' };
     }
 
     // 4. Open constrained Gemini Live WebSocket and wait for setupComplete
@@ -428,8 +447,8 @@
 
     if (!setupOk || !ws || ws.readyState !== WebSocket.OPEN) {
       try { ws?.close(); } catch {}
-      stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-      return { ok: false, code: 'live_fallback', message: 'LIVE TIMEOUT · USO GROQ' };
+      // Keep mic stream alive for instant Groq fallback!
+      return { ok: false, code: 'live_fallback', stream, message: 'LIVE TIMEOUT · USO GROQ' };
     }
 
     // 5. Wire full-duplex streaming messages & mic PCM 16kHz input
@@ -720,7 +739,7 @@
       return { ok: false, code: 'unsupported', message: 'BROWSER SENZA SUPPORTO MICROFONO WEB AUDIO' };
     }
 
-    const { onLevel, onTranscript, onStatus, onBargeIn, onDoubleClap, onEnded, isSpeakingFn, isBusyFn, apiFetch, isLocal } = hooks;
+    const { existingStream = null, onLevel, onTranscript, onStatus, onBargeIn, onDoubleClap, onEnded, isSpeakingFn, isBusyFn, apiFetch, isLocal } = hooks;
 
     try {
       if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') sharedAudioCtx = new AC();
@@ -728,12 +747,12 @@
     } catch {}
 
     let stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
-    } catch (err) {
-      return mapMicError(err);
+    if (existingStream && existingStream.getAudioTracks?.().some((t) => t.readyState === 'live')) {
+      stream = existingStream;
+    } else {
+      const acq = await acquireMicrophoneStream();
+      if (!acq?.ok || !acq.stream) return acq;
+      stream = acq.stream;
     }
 
     const liveTrk = stream.getAudioTracks().find((t) => t.readyState === 'live');
