@@ -1,17 +1,19 @@
 /**
- * NEURALOG v19.1 — True Universal Active Listening Engine (PCM 16kHz WAV + Pre-Roll 500ms + Sync Unlock)
- * Zero CDN, zero external deps. Works on Brave, Chrome, Edge, Firefox, Safari iOS, Android PWA.
+ * NEURALOG v20.0 — Full-Duplex Native Audio Engine (Gemini 3.1 Live WebSocket + Groq PCM 16kHz WAV Fallback)
+ * Zero CDN, zero external deps. Works on Brave, Chrome, Edge, Firefox, Safari iOS, Android PWA & Native App.
  *
- * - Synchronous prepareGesture() unlocks BOTH shared AudioContext and master <audio> element
- * - Captures continuous PCM audio via Web Audio with 500ms pre-roll ring buffer (never clips phrase starts!)
- * - Encodes clean 16kHz mono Int16 RIFF/WAVE in pure JS (zero MediaRecorder codec bugs on Safari/iOS/Brave)
- * - Gentle soft-gain normalization for distant voices before Groq whisper-large-v3-turbo (99+ languages)
- * - Sensitive adaptive VAD (threshold floor 0.010, 950ms silence tail, 22s max segment)
- * - Real-time Barge-In while NEURALOG is speaking + honest microphone permission/device error reporting
+ * PRIMARY:  startLiveDuplex()   — Gemini 3.1 Flash Live native audio-to-audio via ephemeral token
+ *           - 16kHz Int16 PCM mic streaming -> WebSocket
+ *           - Gapless 24kHz Int16 PCM playback
+ *           - Native server-side interruption / Barge-In
+ *           - Real-time input/output transcriptions + neuralog_action tool calling
+ *           - Zero API keys ever exposed to the browser!
+ * FALLBACK: startVadListening() — Universal PCM 16kHz WAV + 500ms Pre-Roll -> Groq whisper-large-v3-turbo
  */
 (function () {
   const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
   const TARGET_SR = 16000;
+  const OUTPUT_SR = 24000;
   const SILENCE_MS = 950;
   const MIN_SPEECH_MS = 300;
   const MAX_SPEECH_MS = 22000;
@@ -23,6 +25,7 @@
   let sharedAudioCtx = null;
   let audioUnlocked = false;
 
+  // Shared mic/graph state (VAD mode)
   let micStream = null;
   let micTrack = null;
   let sourceNode = null;
@@ -49,6 +52,22 @@
   let lastClapTriggerMs = 0;
   let freqBuf = null;
 
+  // Live Full-Duplex state (Gemini 3.1 Flash Live)
+  let liveActive = false;
+  let liveWs = null;
+  let liveStream = null;
+  let liveTrack = null;
+  let liveSource = null;
+  let liveProc = null;
+  let liveZeroGain = null;
+  let liveNextPlayTime = 0;
+  let liveActiveSources = new Set();
+  let liveSpeaking = false;
+  let liveClosingIntentionally = false;
+  let liveUserTranscript = '';
+  let liveBotTranscript = '';
+  let liveHooks = null;
+
   function getAudioContextClass() {
     return window.AudioContext || window.webkitAudioContext || null;
   }
@@ -56,7 +75,7 @@
   function prepareGesture() {
     try {
       const AC = getAudioContextClass();
-      if (AC && !sharedAudioCtx) {
+      if (AC && (!sharedAudioCtx || sharedAudioCtx.state === 'closed')) {
         sharedAudioCtx = new AC();
       }
       if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
@@ -98,7 +117,7 @@
   async function ensureAudioRunning() {
     try {
       const AC = getAudioContextClass();
-      if (AC && !sharedAudioCtx) sharedAudioCtx = new AC();
+      if (AC && (!sharedAudioCtx || sharedAudioCtx.state === 'closed')) sharedAudioCtx = new AC();
       if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
         await sharedAudioCtx.resume();
       }
@@ -131,15 +150,20 @@
     return { ok: false, code: 'mic_error', message: (msg || 'ERRORE ATTIVAZIONE MICROFONO').slice(0, 64).toUpperCase() };
   }
 
-  function isGarbageTranscript(txt) {
+  function isGarbageTranscript(txt, avgRms = 1) {
     const t = String(txt || '').trim();
     if (t.length < 2) return true;
-    // Only punctuation or empty bracketed tags
     if (/^[\s.,!?;:…\-–—'"()\[\]]+$/.test(t)) return true;
     if (/^(\[[^\]]*\]|\([^)]*\))$/.test(t)) return true;
-    // Known Whisper silence hallucinations (do NOT filter short real words like "ciao", "ok", "sì"!)
-    const low = t.toLowerCase().replace(/[.!,]+$/g, '').trim();
-    return /^(sottotitoli|subtitles|thank you for watching|thanks for watching|grazie per la visione|amara\.org|mbc|sottotitoli creati dalla comunità amara\.org)$/i.test(low);
+    const low = t.toLowerCase().replace(/[.!,?]+$/g, '').trim();
+    if (/^(sottotitoli|subtitles|thank you for watching|thanks for watching|grazie per la visione|amara\.org|mbc|sottotitoli creati dalla comunità amara\.org)$/i.test(low)) {
+      return true;
+    }
+    // Filter common bare Whisper silence hallucinations when signal energy is very low
+    if (avgRms < 0.014 && /^(thank you|thanks|grazie|you|yes|bye|okay|ok|uh|um|hm|hmm)$/i.test(low)) {
+      return true;
+    }
+    return false;
   }
 
   function concatFloat32(chunks, totalLen) {
@@ -173,52 +197,56 @@
     return out;
   }
 
+  function floatToInt16Bytes(samples, gain = 1.0) {
+    const bytes = new Uint8Array(samples.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < samples.length; i++) {
+      let s = samples[i] * gain;
+      if (s > 1) s = 1;
+      else if (s < -1) s = -1;
+      view.setInt16(i * 2, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+    }
+    return bytes;
+  }
+
   function encodeWav16k(chunks, totalSamples, inputSr) {
     const merged = concatFloat32(chunks, totalSamples);
     const down = downsampleTo16k(merged, inputSr);
 
-    // Gentle normalization for distant / quiet voices (gain up to 4x when peak is low)
     let peak = 0;
+    let sumSq = 0;
     for (let i = 0; i < down.length; i++) {
-      const a = Math.abs(down[i]);
+      const v = down[i];
+      const a = Math.abs(v);
       if (a > peak) peak = a;
+      sumSq += v * v;
     }
+    const avgRms = down.length ? Math.sqrt(sumSq / down.length) : 0;
     let gain = 1.0;
     if (peak > 0.005 && peak < 0.25) {
       gain = Math.min(4.0, 0.72 / peak);
     }
 
-    const numSamples = down.length;
-    const dataBytes = numSamples * 2;
-    const buf = new ArrayBuffer(44 + dataBytes);
-    const view = new DataView(buf);
-
-    const writeStr = (off, s) => {
-      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
-    };
+    const pcmBytes = floatToInt16Bytes(down, gain);
+    const dataBytes = pcmBytes.length;
+    const buf = new Uint8Array(44 + dataBytes);
+    const view = new DataView(buf.buffer);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
     writeStr(0, 'RIFF');
     view.setUint32(4, 36 + dataBytes, true);
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);          // PCM chunk size
-    view.setUint16(20, 1, true);           // Linear PCM
-    view.setUint16(22, 1, true);           // Mono
-    view.setUint32(24, TARGET_SR, true);   // 16000 Hz
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, TARGET_SR, true);
     view.setUint32(28, TARGET_SR * 2, true);
-    view.setUint16(32, 2, true);           // Block align
-    view.setUint16(34, 16, true);          // 16-bit
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataBytes, true);
-
-    let offset = 44;
-    for (let i = 0; i < numSamples; i++) {
-      let s = down[i] * gain;
-      if (s > 1) s = 1;
-      else if (s < -1) s = -1;
-      view.setInt16(offset, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
-      offset += 2;
-    }
-    return new Uint8Array(buf);
+    buf.set(pcmBytes, 44);
+    return { wavBytes: buf, avgRms };
   }
 
   function uint8ToBase64(bytes) {
@@ -230,52 +258,101 @@
     return btoa(bin);
   }
 
+  function base64ToUint8(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
   function resetRecordingBuffers() {
     isRecording = false;
     speechChunks = [];
     speechSamples = 0;
   }
 
-  async function startVadListening(hooks = {}) {
-    if (vadActive) {
-      await ensureAudioRunning();
-      return {
-        ok: true,
-        alreadyActive: true,
-        audioState: sharedAudioCtx?.state || 'running',
-        micLabel: micTrack?.label || '',
-      };
-    }
+  // ─── PRIMARY: Gemini 3.1 Flash Live Native Audio-to-Audio Full-Duplex ──────
 
+  function clearLivePlaybackQueue() {
+    for (const s of liveActiveSources) {
+      try { s.onended = null; s.stop(); } catch {}
+    }
+    liveActiveSources.clear();
+    liveNextPlayTime = 0;
+    if (liveSpeaking) {
+      liveSpeaking = false;
+      liveHooks?.onSpeakingChange?.(false);
+    }
+  }
+
+  function enqueueLivePcm24k(base64Data) {
+    if (!sharedAudioCtx || !base64Data) return;
+    try {
+      const bytes = base64ToUint8(base64Data);
+      const sampleCount = Math.floor(bytes.byteLength / 2);
+      if (sampleCount <= 0) return;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const f32 = new Float32Array(sampleCount);
+      let sumSq = 0;
+      for (let i = 0; i < sampleCount; i++) {
+        const s = view.getInt16(i * 2, true) / 32768;
+        f32[i] = s;
+        sumSq += s * s;
+      }
+      const outLvl = Math.min(1, Math.pow(Math.sqrt(sumSq / sampleCount) * 6, 0.7));
+      liveHooks?.onLevel?.(outLvl, outLvl);
+
+      const ab = sharedAudioCtx.createBuffer(1, sampleCount, OUTPUT_SR);
+      ab.getChannelData(0).set(f32);
+      const src = sharedAudioCtx.createBufferSource();
+      src.buffer = ab;
+      src.connect(sharedAudioCtx.destination);
+
+      const now = sharedAudioCtx.currentTime;
+      if (liveNextPlayTime < now + 0.02) liveNextPlayTime = now + 0.03;
+      src.start(liveNextPlayTime);
+      liveNextPlayTime += ab.duration;
+
+      if (!liveSpeaking) {
+        liveSpeaking = true;
+        liveHooks?.onSpeakingChange?.(true);
+        liveHooks?.onStatus?.('◉ LIVE · NEURALOG PARLA', 'speaking');
+      }
+      liveActiveSources.add(src);
+      src.onended = () => {
+        liveActiveSources.delete(src);
+        if (liveActiveSources.size === 0 && liveSpeaking) {
+          liveSpeaking = false;
+          liveHooks?.onSpeakingChange?.(false);
+          if (liveActive) liveHooks?.onStatus?.('● LIVE FULL-DUPLEX · TI ASCOLTO', 'listening');
+        }
+      };
+    } catch {}
+  }
+
+  async function startLiveDuplex(hooks = {}) {
+    if (liveActive) {
+      await ensureAudioRunning();
+      return { ok: true, mode: 'gemini-live', alreadyActive: true, audioState: sharedAudioCtx?.state || 'running' };
+    }
     if (!window.isSecureContext && !isLocalhostHost()) {
       return { ok: false, code: 'insecure_context', message: 'SERVE HTTPS PER ATTIVARE IL MICROFONO' };
     }
     const AC = getAudioContextClass();
-    if (!navigator.mediaDevices?.getUserMedia || !AC) {
-      return { ok: false, code: 'unsupported', message: 'BROWSER SENZA SUPPORTO MICROFONO WEB AUDIO' };
+    if (!navigator.mediaDevices?.getUserMedia || !AC || typeof WebSocket === 'undefined') {
+      return { ok: false, code: 'unsupported', message: 'BROWSER SENZA SUPPORTO LIVE AUDIO' };
     }
 
-    const {
-      onLevel,
-      onTranscript,
-      onStatus,
-      onBargeIn,
-      onDoubleClap,
-      onEnded,
-      isSpeakingFn,
-      isBusyFn,
-      apiFetch,
-      isLocal,
-    } = hooks;
+    liveHooks = hooks;
+    const { isLocal, apiFetch, onStatus, onLevel, onLiveTranscript, onToolCall, onEnded, onLiveFallback } = hooks;
 
-    // Ensure AudioContext is created/resumed cleanly inside gesture stack if possible
+    // 1. Synchronously ensure AudioContext started inside gesture
     try {
-      if (!sharedAudioCtx) sharedAudioCtx = new AC();
-      if (sharedAudioCtx.state === 'suspended') {
-        sharedAudioCtx.resume().catch(() => {});
-      }
+      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
     } catch {}
 
+    // 2. Acquire real microphone stream first (honest permission errors!)
     let stream = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -290,29 +367,300 @@
       return mapMicError(err);
     }
 
-    const tracks = stream.getAudioTracks();
-    const liveTrack = tracks.find((t) => t.readyState === 'live');
-    if (!liveTrack) {
+    const track = stream.getAudioTracks().find((t) => t.readyState === 'live');
+    if (!track) {
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      return { ok: false, code: 'no_live_track', message: 'TRACCIA MICROFONO NON ATTIVA' };
+    }
+
+    // 3. Mint short-lived ephemeral token (ZERO API key in browser!)
+    let tok = null;
+    try {
+      const ac = new AbortController();
+      const tTimer = setTimeout(() => ac.abort(), 7000);
+      const tRes = isLocal
+        ? await fetch('/api/live/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal })
+        : await apiFetch('/api/live/token', { method: 'POST', body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal });
+      clearTimeout(tTimer);
+      if (tRes && tRes.ok) tok = await tRes.json();
+    } catch {}
+
+    if (!tok?.ok || !tok?.token || !tok?.wsUrl) {
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      return { ok: false, code: 'live_fallback', message: 'LIVE NON DISPONIBILE · USO GROQ' };
+    }
+
+    // 4. Open constrained Gemini Live WebSocket and wait for setupComplete
+    const wsUrl = `${tok.wsUrl}?access_token=${encodeURIComponent(tok.token)}`;
+    let ws = null;
+    const setupOk = await new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (settled) return; settled = true; clearTimeout(timer); resolve(v); };
+      const timer = setTimeout(() => { try { ws?.close(); } catch {} done(false); }, 6500);
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        return done(false);
+      }
+      ws.addEventListener('open', () => {
+        try {
+          ws.send(JSON.stringify({ setup: { model: tok.model || 'models/gemini-3.1-flash-live-preview' } }));
+        } catch { done(false); }
+      });
+      ws.addEventListener('message', async (ev) => {
+        if (settled) return;
+        let txt = '';
+        try {
+          if (typeof ev.data === 'string') txt = ev.data;
+          else if (ev.data instanceof Blob) txt = await ev.data.text();
+          else txt = new TextDecoder().decode(ev.data);
+          const msg = JSON.parse(txt);
+          if (msg.setupComplete !== undefined) return done(true);
+        } catch {}
+      });
+      ws.addEventListener('close', () => done(false));
+      ws.addEventListener('error', () => done(false));
+    });
+
+    if (!setupOk || !ws || ws.readyState !== WebSocket.OPEN) {
+      try { ws?.close(); } catch {}
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      return { ok: false, code: 'live_fallback', message: 'LIVE TIMEOUT · USO GROQ' };
+    }
+
+    // 5. Wire full-duplex streaming messages & mic PCM 16kHz input
+    liveWs = ws;
+    liveStream = stream;
+    liveTrack = track;
+    liveActive = true;
+    liveClosingIntentionally = false;
+    liveUserTranscript = '';
+    liveBotTranscript = '';
+    liveNextPlayTime = 0;
+
+    liveTrack.onended = () => {
+      if (!liveActive) return;
+      stopLiveDuplex();
+      onEnded?.('MICROFONO DISCONNESSO DAL DEVICE');
+    };
+
+    ws.addEventListener('message', async (ev) => {
+      if (!liveActive) return;
+      try {
+        const txt = typeof ev.data === 'string'
+          ? ev.data
+          : (ev.data instanceof Blob ? await ev.data.text() : new TextDecoder().decode(ev.data));
+        const msg = JSON.parse(txt);
+
+        // Handle synchronous function calls (neuralog_action)
+        if (msg.toolCall?.functionCalls?.length) {
+          const responses = [];
+          for (const fc of msg.toolCall.functionCalls) {
+            onStatus?.('◈ ESEGUO AZIONE NEURALOG...', 'osint');
+            let resultTxt = 'Azione completata.';
+            if (typeof onToolCall === 'function') {
+              try {
+                const out = await onToolCall(fc.name, fc.args || {});
+                resultTxt = String(out || 'Fatto.').slice(0, 1200);
+              } catch (e) {
+                resultTxt = `Errore azione: ${String(e?.message || e).slice(0, 120)}`;
+              }
+            }
+            responses.push({ id: fc.id, name: fc.name, response: { result: resultTxt } });
+          }
+          if (liveWs && liveWs.readyState === WebSocket.OPEN) {
+            liveWs.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+          }
+          return;
+        }
+
+        const sc = msg.serverContent;
+        if (!sc) return;
+
+        // Instant server-side Barge-In
+        if (sc.interrupted === true) {
+          clearLivePlaybackQueue();
+          onStatus?.('● INTERROTTA · TI ASCOLTO', 'listening');
+          return;
+        }
+
+        // Process ALL parts (audio + transcripts can arrive together!)
+        if (sc.modelTurn?.parts?.length) {
+          for (const part of sc.modelTurn.parts) {
+            if (part.inlineData?.data && /audio\/pcm/i.test(part.inlineData.mimeType || 'audio/pcm')) {
+              enqueueLivePcm24k(part.inlineData.data);
+            }
+          }
+        }
+        if (sc.inputTranscription?.text) {
+          liveUserTranscript += sc.inputTranscription.text;
+          onLiveTranscript?.({ role: 'user', text: liveUserTranscript.trim(), turnComplete: false });
+        }
+        if (sc.outputTranscription?.text) {
+          liveBotTranscript += sc.outputTranscription.text;
+          onLiveTranscript?.({ role: 'assistant', text: liveBotTranscript.trim(), turnComplete: false });
+        }
+        if (sc.turnComplete) {
+          if (liveBotTranscript.trim()) {
+            onLiveTranscript?.({ role: 'assistant', text: liveBotTranscript.trim(), turnComplete: true });
+          }
+          liveUserTranscript = '';
+          liveBotTranscript = '';
+        }
+      } catch {}
+    });
+
+    ws.addEventListener('close', () => {
+      if (!liveActive || liveClosingIntentionally) return;
+      stopLiveDuplex();
+      onLiveFallback?.();
+    });
+
+    try {
+      if (sharedAudioCtx.state === 'suspended') {
+        try { await sharedAudioCtx.resume(); } catch {}
+      }
+      const inputSr = sharedAudioCtx.sampleRate || 48000;
+      liveSource = sharedAudioCtx.createMediaStreamSource(liveStream);
+      liveProc = sharedAudioCtx.createScriptProcessor(2048, 1, 1);
+      liveZeroGain = sharedAudioCtx.createGain();
+      liveZeroGain.gain.value = 0;
+
+      liveSource.connect(liveProc);
+      liveProc.connect(liveZeroGain);
+      liveZeroGain.connect(sharedAudioCtx.destination);
+
+      liveProc.onaudioprocess = (ev) => {
+        if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+        const raw = ev.inputBuffer.getChannelData(0);
+        let sumSq = 0;
+        for (let i = 0; i < raw.length; i++) sumSq += raw[i] * raw[i];
+        const rms = Math.sqrt(sumSq / raw.length);
+        lastRms = rms;
+        if (!liveSpeaking) {
+          const lvl = Math.min(1, Math.pow(rms * 24, 0.75));
+          onLevel?.(lvl, rms);
+        }
+        const down = downsampleTo16k(raw, inputSr);
+        const pcm = floatToInt16Bytes(down, 1.0);
+        try {
+          liveWs.send(JSON.stringify({
+            realtimeInput: {
+              audio: {
+                mimeType: 'audio/pcm;rate=16000',
+                data: uint8ToBase64(pcm),
+              },
+            },
+          }));
+        } catch {}
+      };
+
+      return { ok: true, mode: 'gemini-live', audioState: sharedAudioCtx.state, micLabel: track.label || '', voice: tok.voice || 'Aoede' };
+    } catch (err) {
+      stopLiveDuplex();
+      return { ok: false, code: 'live_fallback', message: String(err?.message || 'live_audio_err').slice(0, 60) };
+    }
+  }
+
+  function sendLiveText(text) {
+    const clean = String(text || '').trim();
+    if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN || !clean) return false;
+    try {
+      liveWs.send(JSON.stringify({ realtimeInput: { text: clean } }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function stopLiveDuplex() {
+    liveClosingIntentionally = true;
+    liveActive = false;
+    clearLivePlaybackQueue();
+    if (liveProc) {
+      try { liveProc.onaudioprocess = null; liveProc.disconnect(); } catch {}
+      liveProc = null;
+    }
+    if (liveSource) {
+      try { liveSource.disconnect(); } catch {}
+      liveSource = null;
+    }
+    if (liveZeroGain) {
+      try { liveZeroGain.disconnect(); } catch {}
+      liveZeroGain = null;
+    }
+    if (liveWs) {
+      try { liveWs.close(); } catch {}
+      liveWs = null;
+    }
+    if (liveTrack) {
+      try { liveTrack.onended = null; } catch {}
+      liveTrack = null;
+    }
+    if (liveStream) {
+      liveStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      liveStream = null;
+    }
+    liveUserTranscript = '';
+    liveBotTranscript = '';
+  }
+
+  // ─── FALLBACK: Universal PCM 16kHz WAV + 500ms Pre-Roll -> Groq Whisper ────
+
+  async function startVadListening(hooks = {}) {
+    if (vadActive) {
+      await ensureAudioRunning();
+      return {
+        ok: true,
+        alreadyActive: true,
+        mode: 'groq-vad',
+        audioState: sharedAudioCtx?.state || 'running',
+        micLabel: micTrack?.label || '',
+      };
+    }
+
+    if (!window.isSecureContext && !isLocalhostHost()) {
+      return { ok: false, code: 'insecure_context', message: 'SERVE HTTPS PER ATTIVARE IL MICROFONO' };
+    }
+    const AC = getAudioContextClass();
+    if (!navigator.mediaDevices?.getUserMedia || !AC) {
+      return { ok: false, code: 'unsupported', message: 'BROWSER SENZA SUPPORTO MICROFONO WEB AUDIO' };
+    }
+
+    const { onLevel, onTranscript, onStatus, onBargeIn, onDoubleClap, onEnded, isSpeakingFn, isBusyFn, apiFetch, isLocal } = hooks;
+
+    try {
+      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+    } catch {}
+
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch (err) {
+      return mapMicError(err);
+    }
+
+    const liveTrk = stream.getAudioTracks().find((t) => t.readyState === 'live');
+    if (!liveTrk) {
       stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
       return { ok: false, code: 'no_live_track', message: 'TRACCIA MICROFONO NON ATTIVA' };
     }
 
     micStream = stream;
-    micTrack = liveTrack;
-    liveTrack.onended = () => {
+    micTrack = liveTrk;
+    liveTrk.onended = () => {
       if (!vadActive) return;
       stopVadListening();
       if (typeof onEnded === 'function') onEnded('MICROFONO DISCONNESSO DAL DEVICE');
     };
 
     try {
-      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-        sharedAudioCtx = new AC();
-      }
       if (sharedAudioCtx.state === 'suspended') {
         try { await sharedAudioCtx.resume(); } catch {}
       }
-
       const inputSr = sharedAudioCtx.sampleRate || 48000;
       const maxPreRollSamples = Math.round(inputSr * PRE_ROLL_SEC);
 
@@ -340,7 +688,7 @@
 
       const restoreListeningStatus = () => {
         if (vadActive && typeof onStatus === 'function') {
-          onStatus('● IN ASCOLTO · MICROFONO ATTIVO', 'listening');
+          onStatus('● IN ASCOLTO · GROQ POLIGLOTTA', 'listening');
         }
       };
 
@@ -350,11 +698,8 @@
         sendingStt = true;
         try {
           if (typeof onStatus === 'function') onStatus('◈ COMPRENDO...', 'listening');
-          const wavBytes = encodeWav16k(chunks, totalSamples, inputSr);
-          if (wavBytes.length < 1600) {
-            restoreListeningStatus();
-            return;
-          }
+          const { wavBytes, avgRms } = encodeWav16k(chunks, totalSamples, inputSr);
+          if (wavBytes.length < 1600) { restoreListeningStatus(); return; }
           const b64 = uint8ToBase64(wavBytes);
           const payload = { audioBase64: b64, mimeType: 'audio/wav', language: 'auto' };
           const res = isLocal
@@ -364,14 +709,13 @@
           if (res && res.ok) {
             const d = await res.json();
             const txt = String(d?.text || '').trim();
-            if (d?.ok && txt && !isGarbageTranscript(txt)) {
+            if (d?.ok && txt && !isGarbageTranscript(txt, avgRms)) {
               if (typeof onTranscript === 'function') onTranscript(txt, d.language || 'auto');
               return;
             }
             restoreListeningStatus();
             return;
           }
-
           if (typeof onStatus === 'function') onStatus('⚠ STT NON RAGGIUNGIBILE', 'listening');
           setTimeout(restoreListeningStatus, 1800);
         } catch {
@@ -404,15 +748,11 @@
         const rms = Math.sqrt(sumSq / raw.length);
         lastRms = rms;
         const level = Math.min(1, Math.pow(rms * 24, 0.75));
-
         const speaking = typeof isSpeakingFn === 'function' && isSpeakingFn();
         const busy = typeof isBusyFn === 'function' && isBusyFn();
 
-        if (!speaking && typeof onLevel === 'function') {
-          onLevel(level, rms);
-        }
+        if (!speaking && typeof onLevel === 'function') onLevel(level, rms);
 
-        // Real-time Barge-In while NEURALOG is talking
         if (speaking) {
           if (isRecording) resetRecordingBuffers();
           if (rms > BARGE_RMS_THRESHOLD) {
@@ -428,7 +768,6 @@
         }
         bargeStreak = 0;
 
-        // Opt-in Double-Clap check when idle
         if (!busy && !isRecording && analyserNode && freqBuf) {
           analyserNode.getByteFrequencyData(freqBuf);
           let peak = 0;
@@ -446,7 +785,6 @@
           prevPeak = peak;
         }
 
-        // Adaptive noise floor tracking during silence
         if (!isRecording && rms < 0.035) {
           noiseFloor = noiseFloor * 0.97 + rms * 0.03;
         }
@@ -467,18 +805,12 @@
             }
             speechChunks.push(chunk);
             speechSamples += chunk.length;
-            if ((now - speechStartTs) >= MAX_SPEECH_MS) {
-              finalizeSpeech();
-            }
+            if ((now - speechStartTs) >= MAX_SPEECH_MS) finalizeSpeech();
           } else if (isRecording) {
-            // Soft tail accumulation during pause
             speechChunks.push(chunk);
             speechSamples += chunk.length;
-            if ((now - lastVoiceTs) > SILENCE_MS) {
-              finalizeSpeech();
-            }
+            if ((now - lastVoiceTs) > SILENCE_MS) finalizeSpeech();
           } else {
-            // Maintain 500ms pre-roll ring buffer
             preRollChunks.push(chunk);
             preRollSamples += chunk.length;
             while (preRollSamples > maxPreRollSamples && preRollChunks.length > 1) {
@@ -491,11 +823,7 @@
         }
       };
 
-      return {
-        ok: true,
-        audioState: sharedAudioCtx.state,
-        micLabel: liveTrack.label || '',
-      };
+      return { ok: true, mode: 'groq-vad', audioState: sharedAudioCtx.state, micLabel: liveTrk.label || '' };
     } catch (err) {
       stopVadListening();
       return mapMicError(err);
@@ -510,30 +838,17 @@
     lastRms = 0;
     bargeStreak = 0;
 
-    if (processorNode) {
-      try { processorNode.onaudioprocess = null; processorNode.disconnect(); } catch {}
-      processorNode = null;
-    }
-    if (sourceNode) {
-      try { sourceNode.disconnect(); } catch {}
-      sourceNode = null;
-    }
-    if (analyserNode) {
-      try { analyserNode.disconnect(); } catch {}
-      analyserNode = null;
-    }
-    if (zeroGainNode) {
-      try { zeroGainNode.disconnect(); } catch {}
-      zeroGainNode = null;
-    }
-    if (micTrack) {
-      try { micTrack.onended = null; } catch {}
-      micTrack = null;
-    }
-    if (micStream) {
-      micStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
-      micStream = null;
-    }
+    if (processorNode) { try { processorNode.onaudioprocess = null; processorNode.disconnect(); } catch {} processorNode = null; }
+    if (sourceNode) { try { sourceNode.disconnect(); } catch {} sourceNode = null; }
+    if (analyserNode) { try { analyserNode.disconnect(); } catch {} analyserNode = null; }
+    if (zeroGainNode) { try { zeroGainNode.disconnect(); } catch {} zeroGainNode = null; }
+    if (micTrack) { try { micTrack.onended = null; } catch {} micTrack = null; }
+    if (micStream) { micStream.getTracks().forEach((t) => { try { t.stop(); } catch {} }); micStream = null; }
+  }
+
+  function stopAllListening() {
+    stopLiveDuplex();
+    stopVadListening();
   }
 
   function playAudioSrc(src, { onEnd, onError } = {}) {
@@ -551,6 +866,7 @@
   }
 
   function stopAudio() {
+    clearLivePlaybackQueue();
     if (masterAudio) {
       try {
         masterAudio.onended = null;
@@ -563,10 +879,12 @@
 
   function getState() {
     return {
+      liveActive,
       vadActive,
+      mode: liveActive ? 'gemini-live' : (vadActive ? 'groq-vad' : 'off'),
       audioState: sharedAudioCtx?.state || 'none',
-      micLabel: micTrack?.label || '',
-      isRecording,
+      micLabel: (liveTrack || micTrack)?.label || '',
+      isRecording: liveActive || isRecording,
       lastRms,
     };
   }
@@ -575,9 +893,14 @@
     prepareGesture,
     ensureAudioRunning,
     unlockAudio,
+    startLiveDuplex,
+    stopLiveDuplex,
+    isLiveActive: () => liveActive,
+    sendLiveText,
     startVadListening,
     stopVadListening,
     isVadActive: () => vadActive,
+    stopAllListening,
     getState,
     playAudioSrc,
     stopAudio,

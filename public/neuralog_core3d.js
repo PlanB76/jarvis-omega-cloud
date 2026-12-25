@@ -225,8 +225,42 @@
       e.preventDefault();
       fireDoubleTap();
     };
+    let touchMoved = 0;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let lastTouchTapTs = 0;
+    let lastTouchTapX = 0;
+    let lastTouchTapY = 0;
+    const onTouchStart = (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      touchMoved = 0;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    };
+    const onTouchMove = (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      touchMoved += Math.hypot(e.touches[0].clientX - touchStartX, e.touches[0].clientY - touchStartY);
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    };
+    const onTouchEnd = (e) => {
+      if (touchMoved >= 26) return;
+      const now = performance.now();
+      if (lastTouchTapTs > 0 && (now - lastTouchTapTs) <= 520 && Math.hypot(touchStartX - lastTouchTapX, touchStartY - lastTouchTapY) < 78) {
+        if (e.cancelable) e.preventDefault();
+        lastTouchTapTs = 0;
+        fireDoubleTap();
+      } else {
+        lastTouchTapTs = now;
+        lastTouchTapX = touchStartX;
+        lastTouchTapY = touchStartY;
+      }
+    };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('dblclick', onDblClick);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
@@ -458,6 +492,9 @@
         if (ro) ro.disconnect();
         canvas.removeEventListener('pointerdown', down);
         canvas.removeEventListener('dblclick', onDblClick);
+        canvas.removeEventListener('touchstart', onTouchStart);
+        canvas.removeEventListener('touchmove', onTouchMove);
+        canvas.removeEventListener('touchend', onTouchEnd);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
