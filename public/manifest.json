@@ -2,14 +2,30 @@
   "id": "neuralog-super-pwa",
   "name": "NEURALOG",
   "short_name": "NEURALOG",
-  "description": "NEURALOG Super PWA — Nucleo 3D interattivo (JARVIS + ULTRON + E.D.I.T.H. + F.R.I.D.A.Y. + K.A.R.E.N. + J.O.C.A.S.T.A. + CORTEX 81+ + MYCELIUM) con voce naturale femminile italiana, ascolto attivo H24 e chat AI.",
+  "description": "NEURALOG OMNI-OS Super PWA — Controllo 360° delle app di Windows, macOS, Linux, Android e iOS, nucleo 3D vivo, voce naturale femminile, ascolto attivo H24 e AI Swarm.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#020307",
   "theme_color": "#020307",
   "orientation": "portrait-primary",
   "categories": ["productivity", "utilities"],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "shared_title",
+      "text": "shared_text",
+      "url": "shared_url"
+    }
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+neuralog",
+      "url": "./?cmd=%s"
+    }
+  ],
   "icons": [
     {
       "src": "./icon-192.png",
@@ -32,21 +48,27 @@
   ],
   "shortcuts": [
     {
-      "name": "Parla con NEURALOG",
+      "name": "Ascolto Live",
       "short_name": "Voce",
-      "url": "./",
+      "url": "./?auto_listen=1",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Leggi Email",
+      "short_name": "Email",
+      "url": "./?cmd=leggi%20le%20mie%20e-mail",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Controllo OS 360°",
+      "short_name": "360°",
+      "url": "./?panel=360",
       "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
     },
     {
       "name": "Cervello 3D NCM",
       "short_name": "NCM 3D",
       "url": "./ncm.html",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Pocket AMOLED",
-      "short_name": "Pocket",
-      "url": "./pocket.html",
       "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
     }
   ]

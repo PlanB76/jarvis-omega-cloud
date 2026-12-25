@@ -297,7 +297,7 @@
     <button id="btnVision" class="dock-btn" type="button" title="Occhi Live: Fotocamera / Schermo">👁</button>
     <button id="btnChat" class="dock-btn" type="button">⌨ CHAT</button>
     <button id="btnMute" class="dock-btn" type="button" title="Voce ON/OFF">🔊</button>
-    <button id="btn360" class="dock-btn hidden" type="button" title="Controllo 360° APK & App LLM">⚡ 360°</button>
+    <button id="btn360" class="dock-btn" type="button" title="Super-Poteri OS 360° (APK & PWA)">⚡ 360°</button>
     <button id="btnAssistant" class="dock-btn hidden" type="button" title="Imposta NEURALOG come assistente Android">⚙ ASSISTENTE</button>
     <button id="btnInstall" class="dock-btn hidden" type="button">+ APP</button>
   </nav>
@@ -305,28 +305,23 @@
   <div id="panel360" class="hidden" role="dialog" aria-label="Pannello Controllo 360° NEURALOG">
     <div class="p360-card">
       <div class="p360-head">
-        <strong>⚡ NEURALOG STARK-OS 360°</strong>
+        <strong id="p360Title">⚡ NEURALOG OMNI-OS 360°</strong>
         <button id="p360Close" class="p360-close" type="button">✕</button>
       </div>
-      <div id="p360Status" class="p360-meta">Scansione telefono e app LLM in corso…</div>
-      <div class="p360-grid">
-        <button id="p360Assistant" class="p360-btn" type="button">🎙 Assistente Predefinito</button>
-        <button id="p360Access" class="p360-btn" type="button">🤖 Accessibilità 360°</button>
-        <button id="p360Notif" class="p360-btn" type="button">📬 Notifiche Gmail/WA</button>
-        <button id="p360Overlay" class="p360-btn" type="button">🪟 Overlay & Sistema</button>
-      </div>
-      <div class="p360-meta"><strong>LLM AI rilevate sul telefono:</strong></div>
+      <div id="p360Status" class="p360-meta">Scansione sistema operativo e app LLM…</div>
+      <div id="p360Actions" class="p360-grid"></div>
+      <div id="p360SectionLabel" class="p360-meta"><strong>App & LLM rilevate sul dispositivo:</strong></div>
       <div id="p360Llms" class="p360-llms"></div>
-      <div class="p360-meta" style="margin-top:12px;">
-        Comandi rapidi vocali/chat: <em>"Apri Gmail"</em>, <em>"Leggi le mie e-mail"</em>, <em>"Leggi notifiche Gmail"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Accendi la torcia"</em>, <em>"Volume al 70%"</em>, <em>"Quali LLM ho?"</em>.
+      <div id="p360Hint" class="p360-meta" style="margin-top:12px;">
+        Comandi: <em>"Apri Gmail"</em>, <em>"Apri ChatGPT"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Leggi le mie e-mail"</em>, <em>"Quali LLM ho?"</em>, <em>"Metti in pausa"</em>.
       </div>
     </div>
   </div>
 
-  <script src="./config.js?v=22.0"></script>
-  <script src="./neuralog_device_bridge.js?v=22.0"></script>
-  <script src="./neuralog_voice_engine.js?v=22.0"></script>
-  <script src="./neuralog_core3d.js?v=22.0"></script>
+  <script src="./config.js?v=23.0"></script>
+  <script src="./neuralog_device_bridge.js?v=23.0"></script>
+  <script src="./neuralog_voice_engine.js?v=23.0"></script>
+  <script src="./neuralog_core3d.js?v=23.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -1434,47 +1429,131 @@
         }
       });
 
-      function refresh360Panel() {
-        if (!window.NeuralogAndroid?.isNativeApp?.()) return;
-        let tel = {};
-        try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
-        $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '22.0'} · Batteria ${tel.batteryPct ?? '?'}% · RAM libera ${tel.ramFreeMb ?? '?'} MB · Voce nativa: ${tel.ttsReady ? 'ON' : 'OFF'}`;
-        $('p360Access').classList.toggle('on', Boolean(tel.accessibilityEnabled));
-        $('p360Access').textContent = tel.accessibilityEnabled ? '✅ Accessibilità 360°' : '🤖 Accessibilità 360°';
-        $('p360Notif').classList.toggle('on', Boolean(tel.notificationAccessEnabled));
-        $('p360Notif').textContent = tel.notificationAccessEnabled ? '✅ Notifiche Gmail/WA' : '📬 Notifiche Gmail/WA';
-        $('p360Overlay').classList.toggle('on', Boolean(tel.overlayEnabled));
-        $('p360Overlay').textContent = tel.overlayEnabled ? '✅ Overlay Attivo' : '🪟 Overlay & Sistema';
+      async function refresh360Panel() {
+        const actionsBox = $('p360Actions');
         const box = $('p360Llms');
+        actionsBox.innerHTML = '';
         box.innerHTML = '';
-        const list = Array.isArray(tel.installedLlms) ? tel.installedLlms : [];
-        if (!list.length) {
-          box.innerHTML = '<span class="p360-meta">Nessuna app LLM esterna rilevata (Gemini/ChatGPT/Claude…).</span>';
-        } else {
-          for (const item of list) {
-            const sp = document.createElement('button');
-            sp.type = 'button';
-            sp.className = 'p360-pill';
-            sp.textContent = item.name;
-            sp.addEventListener('click', () => {
-              window.NeuralogAndroid.openApp(item.pkg || item.id);
-            });
-            box.appendChild(sp);
-          }
+
+        const addActionBtn = (label, onClick, isOn = false) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `p360-btn${isOn ? ' on' : ''}`;
+          b.textContent = label;
+          b.addEventListener('click', onClick);
+          actionsBox.appendChild(b);
+        };
+        const addPill = (label, onClick) => {
+          const p = document.createElement('button');
+          p.type = 'button';
+          p.className = 'p360-pill';
+          p.textContent = label;
+          p.addEventListener('click', onClick);
+          box.appendChild(p);
+        };
+
+        // MODE 1: Native Android APK (v23.0 OMNI-OS)
+        if (window.NeuralogAndroid?.isNativeApp?.()) {
+          $('p360Title').textContent = '⚡ ANDROID APK 360° OMNI-OS';
+          let tel = {};
+          try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
+          $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '23.0'} · Batteria ${tel.batteryPct ?? '?'}% · RAM ${tel.ramFreeMb ?? '?'} MB · Voce: ${tel.ttsReady ? 'ON' : 'OFF'}`;
+          addActionBtn('🎙 Assistente Predefinito', () => window.NeuralogAndroid.openPermissionSettings('assistant'));
+          addActionBtn(tel.accessibilityEnabled ? '✅ Accessibilità 360°' : '🤖 Accessibilità 360°', () => window.NeuralogAndroid.openPermissionSettings('accessibility'), Boolean(tel.accessibilityEnabled));
+          addActionBtn(tel.notificationAccessEnabled ? '✅ Notifiche Gmail/WA' : '📬 Notifiche Gmail/WA', () => window.NeuralogAndroid.openPermissionSettings('notifications'), Boolean(tel.notificationAccessEnabled));
+          addActionBtn(tel.overlayEnabled ? '✅ Overlay Attivo' : '🪟 Overlay & Sistema', () => window.NeuralogAndroid.openPermissionSettings('overlay'), Boolean(tel.overlayEnabled));
+          addActionBtn('🔦 Torcia ON/OFF', () => { window.__nlTorch = !window.__nlTorch; window.NeuralogAndroid.setFlashlight?.(window.__nlTorch); });
+          addActionBtn('⏯ Play / Pausa', () => window.NeuralogAndroid.mediaControl?.('play_pause'));
+          addActionBtn('🏠 Home OS', () => window.NeuralogAndroid.globalAction?.('home'));
+          addActionBtn('📸 Screenshot', () => window.NeuralogAndroid.globalAction?.('screenshot'));
+          $('p360SectionLabel').innerHTML = '<strong>LLM AI rilevate sul telefono (tocca per aprire):</strong>';
+          const list = Array.isArray(tel.installedLlms) ? tel.installedLlms : [];
+          if (!list.length) box.innerHTML = '<span class="p360-meta">Nessuna app LLM esterna rilevata.</span>';
+          else list.forEach((item) => addPill(item.name, () => window.NeuralogAndroid.openApp(item.pkg || item.id)));
+          $('p360Hint').innerHTML = 'Condividi testo da qualsiasi app Android verso <strong>NEURALOG</strong> o seleziona una frase e tocca <strong>"Chiedi a NEURALOG"</strong>.';
+          return;
         }
-      }
-      if (window.NeuralogAndroid?.isNativeApp?.()) {
-        $('btn360')?.classList.remove('hidden');
-        $('btn360')?.addEventListener('click', () => {
-          refresh360Panel();
-          $('panel360')?.classList.remove('hidden');
+
+        // MODE 2: Desktop PWA (Windows / macOS / Linux) with Auto-Discovered Local OS Agent
+        if (window.NeuralogDevice?.isDesktopPlatform?.()) {
+          const st = await window.NeuralogDevice.probeDesktopOsAgent(true);
+          if (st?.online) {
+            $('p360Title').textContent = '⚡ DESKTOP PWA · OS AGENT CONNESSO';
+            $('p360Status').textContent = `🟢 ${st.info?.platform || 'OS'} · ${st.info?.hostname || 'locale'} · v${st.info?.version || '23.0'} · Controllo app 360° attivo`;
+            addActionBtn('🔊 Volume +', () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'volume_up' }));
+            addActionBtn('🔉 Volume -', () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'volume_down' }));
+            addActionBtn('⏯ Play / Pausa', () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'media_play_pause' }));
+            addActionBtn('🪟 Finestre Aperte', () => { $('panel360')?.classList.add('hidden'); sendQuery('finestre aperte', false); });
+            addActionBtn('🔒 Blocca Schermo', () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'lock_screen' }));
+            addActionBtn('🔄 Riscansiona App', () => refresh360Panel());
+            $('p360SectionLabel').innerHTML = '<strong>App & LLM rilevate sul PC (clicca per aprire):</strong>';
+            const llms = await window.NeuralogDevice.callDesktopOs('/api/os/llms');
+            const items = (llms?.installed || []).slice(0, 14);
+            if (items.length) items.forEach((x) => addPill(x.name, () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'open', app: x.appName || x.id })));
+            ['Gmail', 'ChatGPT', 'Gemini', 'Claude', 'WhatsApp', 'Blocco Note'].forEach((n) => addPill(n, () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'open', app: n })));
+            $('p360Hint').innerHTML = 'Comandi vocali PC: <em>"Apri Word"</em>, <em>"Porta in primo piano Chrome"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Chiudi Blocco Note"</em>, <em>"Blocca schermo"</em>.';
+          } else {
+            $('p360Title').textContent = '⚡ DESKTOP PWA · COLLEGA OS AGENT';
+            $('p360Status').textContent = '🟠 OS Agent non rilevato su http://127.0.0.1:4200. Scaricalo ed eseguilo con Node.js per sbloccare il controllo totale di questo PC (Windows, macOS o Linux).';
+            addActionBtn('⬇ Scarica OS Agent', () => { const a = document.createElement('a'); a.href = './neuralog-os-agent.mjs'; a.download = 'neuralog-os-agent.mjs'; a.click(); });
+            addActionBtn('🔄 Riprova Connessione', () => refresh360Panel());
+            $('p360SectionLabel').innerHTML = '<strong>Launcher Rapido Web (sempre attivo):</strong>';
+            ['gmail', 'chatgpt', 'gemini', 'claude', 'whatsapp', 'telegram', 'youtube', 'spotify'].forEach((k) => addPill(k.toUpperCase(), () => window.NeuralogDevice.openMobileNativeApp(k)));
+            $('p360Hint').innerHTML = 'Avvio rapido sul PC: <code>node neuralog-os-agent.mjs</code> (zero dipendenze, solo localhost sicuro).';
+          }
+          return;
+        }
+
+        // MODE 3: Mobile PWA Browser (Android Chrome/Brave & iOS Safari)
+        const plat = window.NeuralogDevice?.detectPlatform?.() || 'mobile';
+        $('p360Title').textContent = plat === 'ios' ? '⚡ PWA iOS · LAUNCHER NATIVO' : '⚡ PWA ANDROID · LAUNCHER NATIVO';
+        $('p360Status').textContent = plat === 'ios'
+          ? 'Modalità Super PWA iOS: apre le app native tramite URL schemes Apple.'
+          : 'Modalità Super PWA Android: apre le app native via intent://. Per Accessibilità 360° e lettura notifiche installa anche l\'APK nativa.';
+        if (plat === 'android') {
+          addActionBtn('📲 Scarica APK 360°', () => window.NeuralogDevice.openDeepLink('./NEURALOG-Assistant.apk'));
+        } else {
+          addActionBtn('⚡ Apri Comandi Rapidi', () => window.NeuralogDevice.openDeepLink('shortcuts://'));
+        }
+        addActionBtn('📬 Leggi Email', () => { $('panel360')?.classList.add('hidden'); sendQuery('leggi le mie e-mail', false); });
+        $('p360SectionLabel').innerHTML = '<strong>Apri subito app native installate:</strong>';
+        ['gmail', 'chatgpt', 'gemini', 'claude', 'perplexity', 'whatsapp', 'telegram', 'maps', 'youtube', 'spotify', 'drive', 'calendario'].forEach((k) => {
+          addPill(k.toUpperCase(), () => window.NeuralogDevice.openMobileNativeApp(k));
         });
-        $('p360Close')?.addEventListener('click', () => $('panel360')?.classList.add('hidden'));
-        $('p360Assistant')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('assistant'));
-        $('p360Access')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('accessibility'));
-        $('p360Notif')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('notifications'));
-        $('p360Overlay')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('overlay'));
       }
+
+      $('btn360')?.addEventListener('click', () => {
+        refresh360Panel();
+        $('panel360')?.classList.remove('hidden');
+      });
+      $('p360Close')?.addEventListener('click', () => $('panel360')?.classList.add('hidden'));
+
+      // Background auto-discovery of Local OS Agent on Desktop PWA
+      if (!window.NeuralogAndroid?.isNativeApp?.() && window.NeuralogDevice?.isDesktopPlatform?.()) {
+        window.NeuralogDevice.probeDesktopOsAgent(false).then((st) => {
+          if (st?.online) $('btn360').title = 'OS Agent Desktop CONNESSO — Controllo 360° attivo';
+        }).catch(() => {});
+      }
+
+      // Handle Share Target (?shared_text=), Protocol Handler (?cmd=), and Shortcut (?panel=360)
+      setTimeout(() => {
+        try {
+          const sp = new URLSearchParams(location.search);
+          if (sp.get('panel') === '360') {
+            refresh360Panel();
+            $('panel360')?.classList.remove('hidden');
+          }
+          const shared = [sp.get('shared_title'), sp.get('shared_text'), sp.get('shared_url')].filter(Boolean).join(' ').trim();
+          const cmd = (sp.get('cmd') || '').replace(/^web\+neuralog:\/\//i, '').trim();
+          if (cmd && (IS_LOCAL || token)) {
+            setChatOpen(true);
+            sendQuery(cmd, false);
+          } else if (shared && (IS_LOCAL || token)) {
+            setChatOpen(true);
+            sendQuery(`Analizza e rispondi in italiano a questo contenuto condiviso: ${shared.slice(0, 1000)}`, false);
+          }
+        } catch {}
+      }, 900);
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
       $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));

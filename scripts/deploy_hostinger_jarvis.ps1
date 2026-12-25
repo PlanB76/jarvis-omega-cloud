@@ -21,7 +21,7 @@ if ([string]::IsNullOrWhiteSpace($ftpUser) -or [string]::IsNullOrWhiteSpace($ftp
 $ftpHost = 'ftp.mircopregnolato.it'
 $remoteDir = '/jarvis'
 $localDir = 'B:\ai-brain-core\jarvis-cloud\public'
-$files = @('.htaccess', 'index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png')
+$files = @('.htaccess', 'index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'neuralog-os-agent.mjs', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png')
 if (Test-Path (Join-Path $localDir 'NEURALOG-Assistant.apk')) {
   $files += 'NEURALOG-Assistant.apk'
 }
