@@ -344,7 +344,7 @@
     }
 
     liveHooks = hooks;
-    const { isLocal, apiFetch, onStatus, onLevel, onLiveTranscript, onToolCall, onEnded, onLiveFallback } = hooks;
+    const { isLocal, apiFetch, mode = 'assistant', targetLang = 'en', voice = 'Aoede', onStatus, onLevel, onLiveTranscript, onToolCall, onEnded, onLiveFallback } = hooks;
 
     // 1. Synchronously ensure AudioContext started inside gesture
     try {
@@ -357,9 +357,10 @@
       try {
         const ac = new AbortController();
         const tTimer = setTimeout(() => ac.abort(), 7000);
+        const tokenBody = JSON.stringify({ voice: voice || 'Aoede', mode: mode || 'assistant', targetLang: targetLang || 'en' });
         const tRes = isLocal
-          ? await fetch('/api/live/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal })
-          : await apiFetch('/api/live/token', { method: 'POST', body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal });
+          ? await fetch('/api/live/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: tokenBody, signal: ac.signal })
+          : await apiFetch('/api/live/token', { method: 'POST', body: tokenBody, signal: ac.signal });
         clearTimeout(tTimer);
         if (tRes && tRes.ok) return await tRes.json();
       } catch {}
@@ -576,9 +577,98 @@
     }
   }
 
+  let visionStream = null;
+  let visionTimer = null;
+  let visionVideoEl = null;
+
+  async function startLiveVision({ mode = 'auto', videoEl = null, onState = null } = {}) {
+    if (visionStream) return { ok: true, alreadyActive: true };
+    if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN) {
+      return { ok: false, error: 'live_not_active' };
+    }
+    try {
+      let stream = null;
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      const wantScreen = mode === 'screen' || (mode === 'auto' && !isMobile && Boolean(navigator.mediaDevices?.getDisplayMedia));
+      if (wantScreen && navigator.mediaDevices?.getDisplayMedia) {
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5, width: { ideal: 960 } }, audio: false });
+        } catch {
+          // User canceled screen share or unsupported -> fallback camera if auto
+          if (mode === 'screen') return { ok: false, error: 'screen_canceled' };
+        }
+      }
+      if (!stream && navigator.mediaDevices?.getUserMedia) {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      }
+      if (!stream) return { ok: false, error: 'no_video_source' };
+
+      visionStream = stream;
+      visionVideoEl = videoEl || document.createElement('video');
+      visionVideoEl.muted = true;
+      visionVideoEl.playsInline = true;
+      visionVideoEl.srcObject = stream;
+      try { await visionVideoEl.play(); } catch {}
+      visionVideoEl.classList?.remove('hidden');
+
+      const vTrack = stream.getVideoTracks()[0];
+      if (vTrack) {
+        vTrack.onended = () => { stopLiveVision(); onState?.(false); };
+      }
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const maxW = wantScreen ? 960 : 640;
+
+      visionTimer = setInterval(() => {
+        if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN || !visionVideoEl) return;
+        const vw = visionVideoEl.videoWidth || 0;
+        const vh = visionVideoEl.videoHeight || 0;
+        if (!vw || !vh) return;
+        const scale = Math.min(1, maxW / vw);
+        canvas.width = Math.max(160, Math.round(vw * scale));
+        canvas.height = Math.max(120, Math.round(vh * scale));
+        try {
+          ctx.drawImage(visionVideoEl, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+          const comma = dataUrl.indexOf(',');
+          if (comma > 0) {
+            liveWs.send(JSON.stringify({
+              realtimeInput: {
+                video: { mimeType: 'image/jpeg', data: dataUrl.slice(comma + 1) },
+              },
+            }));
+          }
+        } catch {}
+      }, 1000);
+
+      onState?.(true);
+      return { ok: true, mode: wantScreen ? 'screen' : 'camera' };
+    } catch (e) {
+      stopLiveVision();
+      return { ok: false, error: String(e?.message || e).slice(0, 80) };
+    }
+  }
+
+  function stopLiveVision() {
+    if (visionTimer) { clearInterval(visionTimer); visionTimer = null; }
+    if (visionStream) {
+      visionStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      visionStream = null;
+    }
+    if (visionVideoEl) {
+      try { visionVideoEl.srcObject = null; } catch {}
+      visionVideoEl.classList?.add('hidden');
+    }
+  }
+
   function stopLiveDuplex() {
     liveClosingIntentionally = true;
     liveActive = false;
+    stopLiveVision();
     clearLivePlaybackQueue();
     if (liveProc) {
       try { liveProc.onaudioprocess = null; liveProc.disconnect(); } catch {}
@@ -899,6 +989,9 @@
     startLiveDuplex,
     stopLiveDuplex,
     isLiveActive: () => liveActive,
+    startLiveVision,
+    stopLiveVision,
+    isVisionActive: () => Boolean(visionStream),
     sendLiveText,
     startVadListening,
     stopVadListening,

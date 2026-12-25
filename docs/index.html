@@ -197,6 +197,30 @@
     .dock-btn.active { background: rgba(240, 170, 70, 0.18); color: var(--ink); }
     .dock-btn.mic-on { background: rgba(0, 229, 255, 0.2); color: var(--cyan); box-shadow: 0 0 20px rgba(0, 229, 255, 0.3); }
     #btnMute { padding: 9px 11px; font-size: 0.85rem; }
+    #btnVision { padding: 9px 11px; font-size: 0.88rem; }
+    #btnVision.vision-on { background: rgba(255, 106, 26, 0.24); color: var(--ultron); box-shadow: 0 0 18px rgba(255, 106, 26, 0.35); }
+    #btnAttach {
+      width: 34px; height: 34px; border-radius: 50%; border: none; flex-shrink: 0;
+      background: transparent; color: var(--dim); font-size: 1rem; cursor: pointer;
+      display: grid; place-items: center; transition: color 0.2s, background 0.2s;
+    }
+    #btnAttach:hover { color: var(--cyan); background: rgba(0, 229, 255, 0.12); }
+    #visionPip {
+      position: fixed; top: calc(env(safe-area-inset-top, 10px) + 12px); left: 14px; z-index: 35;
+      width: 96px; height: 128px; object-fit: cover; border-radius: 12px;
+      border: 1px solid rgba(255, 106, 26, 0.65); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6);
+      background: #05070c;
+    }
+    #mediaBox { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    #mediaBox img {
+      max-width: 100%; max-height: 360px; border-radius: 12px; object-fit: contain;
+      border: 1px solid rgba(240, 170, 70, 0.3); background: #04060b;
+    }
+    #mediaBox a.media-dl {
+      align-self: flex-start; padding: 6px 14px; border-radius: 999px;
+      background: rgba(240, 170, 70, 0.14); border: 1px solid rgba(240, 170, 70, 0.4);
+      color: var(--gold); font-size: 0.74rem; text-decoration: none; font-weight: 600;
+    }
     #btnInstall { color: var(--ok); }
   </style>
 </head>
@@ -205,6 +229,7 @@
     <a href="./ncm.html">NCM</a>
     <i></i><span id="connLabel">OSINT</span>
   </div>
+  <video id="visionPip" class="hidden" autoplay muted playsinline></video>
 
   <!-- Minimal PIN Gate (Cloud/remote only) -->
   <div id="pinGate" class="hidden">
@@ -228,10 +253,13 @@
     <section id="chatZone">
       <form id="cmdForm" autocomplete="off">
         <input id="cmdInput" type="text" placeholder="Parla o scrivi a NEURALOG..." />
+        <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log" class="hidden" />
+        <button id="btnAttach" type="button" title="Allega immagine, PDF o documento">📎</button>
         <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
       </form>
       <div id="replyBox">
         <div id="replyText" class="placeholder">In ascolto e pronta a scrivere in contemporanea.</div>
+        <div id="mediaBox" class="hidden"></div>
         <div id="sourcesRow"></div>
       </div>
     </section>
@@ -239,6 +267,7 @@
 
   <nav id="dock" aria-label="Controlli NEURALOG">
     <button id="btnVoice" class="dock-btn" type="button">🎙 ASCOLTO</button>
+    <button id="btnVision" class="dock-btn" type="button" title="Occhi Live: Fotocamera / Schermo">👁</button>
     <button id="btnChat" class="dock-btn" type="button">⌨ CHAT</button>
     <button id="btnMute" class="dock-btn" type="button" title="Voce ON/OFF">🔊</button>
     <button id="btnAssistant" class="dock-btn hidden" type="button" title="Imposta NEURALOG come assistente Android">⚙ ASSISTENTE</button>
@@ -266,6 +295,8 @@
       let chatMuted = false;
       let chatOpen = false;
       let lastDetectedLang = 'auto';
+      let liveMode = 'assistant';
+      let liveTargetLang = 'en';
       let recognition = null;
       let restartTimer = null;
       let micStream = null;
@@ -713,6 +744,34 @@
         stopSpeaking();
 
         const lowMsg = msg.toLowerCase();
+        // v21.0 Live Simultaneous Translator voice/text commands
+        const mTrans = lowMsg.match(/^(?:modalit[aà]\s+traduttore|traduci\s+dal\s+vivo\s+in|interprete\s+(?:simultaneo\s+)?(?:in|per))\s+([a-zàèéìòù]+)/i);
+        if (mTrans) {
+          const langWord = mTrans[1].trim();
+          liveMode = 'translate';
+          liveTargetLang = langWord;
+          if (!fromVoice) $('cmdInput').value = '';
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = `Modalità Traduttore Simultaneo attivata: IT ↔ ${langWord.toUpperCase()}. Parla liberamente.`;
+          window.NeuralogVoice?.stopAllListening?.();
+          voiceH24Active = false;
+          await startVoiceH24(true);
+          return;
+        }
+        if (/^(?:fine|esci|stop|disattiva)\s+traduttore/i.test(lowMsg)) {
+          liveMode = 'assistant';
+          if (!fromVoice) $('cmdInput').value = '';
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = 'Traduttore chiuso. Torno in modalità NEURALOG normale.';
+          if (voiceH24Active) {
+            window.NeuralogVoice?.stopAllListening?.();
+            voiceH24Active = false;
+            await startVoiceH24(true);
+          }
+          return;
+        }
         if (/^(solo\s+wake\s*word|modalit[aà]\s+wake\s*word)/i.test(lowMsg)) {
           wakeWordOnly = true;
           localStorage.setItem(WAKE_PREF_KEY, 'on');
@@ -780,6 +839,8 @@
         $('replyText').classList.remove('placeholder');
         $('replyText').textContent = fromVoice ? `« ${msg} »\n\nSto elaborando…` : 'Sto elaborando…';
         $('sourcesRow').innerHTML = '';
+        const mb = $('mediaBox');
+        if (mb) { mb.innerHTML = ''; mb.classList.add('hidden'); }
 
         try {
           // v17.0 OMNI-DEVICE: Instant (<50ms) on-device actions (timer, call, WhatsApp, GPS, Camera Vision, status...)
@@ -877,6 +938,7 @@
             if (d.wordmark) $('wordmark').textContent = d.wordmark;
             if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
             if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
+            renderGeneratedMedia(d.actionData?.generatedImage);
             $('replyText').textContent = reply;
             const sRow = $('sourcesRow');
             sRow.innerHTML = '';
@@ -924,6 +986,7 @@
             const d = await res.json();
             const reply = d.reply || 'Nessuna risposta ricevuta.';
             if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
+            renderGeneratedMedia(d.actionData?.generatedImage);
 
             if (d.pcLinked) {
               $('connDot').classList.add('pc');
@@ -1033,10 +1096,33 @@
         }
       }
 
+      function renderGeneratedMedia(imgInfo) {
+        const mb = $('mediaBox');
+        if (!mb) return;
+        mb.innerHTML = '';
+        if (!imgInfo || (!imgInfo.url && !imgInfo.imageBase64)) {
+          mb.classList.add('hidden');
+          return;
+        }
+        const src = imgInfo.url || `data:${imgInfo.mimeType || 'image/jpeg'};base64,${imgInfo.imageBase64}`;
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = imgInfo.prompt || 'Immagine generata da NEURALOG';
+        const dl = document.createElement('a');
+        dl.className = 'media-dl';
+        dl.href = src;
+        dl.download = `neuralog_${Date.now()}.${(imgInfo.mimeType || '').includes('png') ? 'png' : 'jpg'}`;
+        dl.textContent = `⬇ Scarica Immagine (${imgInfo.model || 'AI'})`;
+        mb.appendChild(img);
+        mb.appendChild(dl);
+        mb.classList.remove('hidden');
+      }
+
       function setMicUiOff(statusMsg = 'DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO') {
         voiceH24Active = false;
         $('btnVoice').classList.remove('mic-on');
         $('btnVoice').textContent = '🎙 ASCOLTO';
+        $('btnVision')?.classList.remove('vision-on');
         $('micMeter')?.classList.add('hidden');
         if ($('micMeterFill')) $('micMeterFill').style.width = '6%';
         setStatus(statusMsg, 'idle');
@@ -1090,6 +1176,8 @@
             const liveRes = await window.NeuralogVoice.startLiveDuplex({
               isLocal: IS_LOCAL,
               apiFetch,
+              mode: liveMode,
+              targetLang: liveTargetLang,
               onLevel: (lvl) => {
                 core?.setAudioLevel(lvl);
                 const fill = $('micMeterFill');
@@ -1138,6 +1226,8 @@
               window.NeuralogDevice?.acquireWakeLock?.();
               if (liveRes.audioState === 'suspended') {
                 setStatus('DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO', 'idle');
+              } else if (liveMode === 'translate') {
+                setStatus(`🌐 TRADUTTORE LIVE · IT ↔ ${liveTargetLang.toUpperCase()}`, 'listening');
               } else {
                 setStatus('● LIVE FULL-DUPLEX · TI ASCOLTO', 'listening');
               }
@@ -1217,6 +1307,73 @@
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
       $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));
+
+      // v21.0 TITAN: Live Camera / Screen Vision Toggle (👁)
+      $('btnVision')?.addEventListener('click', async () => {
+        window.NeuralogVoice?.prepareGesture?.();
+        if (window.NeuralogVoice?.isVisionActive?.()) {
+          window.NeuralogVoice.stopLiveVision();
+          $('btnVision').classList.remove('vision-on');
+          if (voiceH24Active) setStatus('● LIVE FULL-DUPLEX · TI ASCOLTO', 'listening');
+          return;
+        }
+        if (!window.NeuralogVoice?.isLiveActive?.()) {
+          await startVoiceH24(true);
+        }
+        const vr = await window.NeuralogVoice?.startLiveVision?.({
+          mode: 'auto',
+          videoEl: $('visionPip'),
+          onState: (on) => $('btnVision')?.classList.toggle('vision-on', Boolean(on)),
+        });
+        if (vr?.ok) {
+          $('btnVision').classList.add('vision-on');
+          setStatus(`👁 LIVE VISION · ${vr.mode === 'screen' ? 'SCHERMO' : 'CAMERA'}`, 'osint');
+        } else {
+          setStatus(`⚠ VISIONE NON DISPONIBILE (${vr?.error || 'err'})`, 'idle');
+        }
+      });
+
+      // v21.0 TITAN: Universal File & Document Analyzer (📎)
+      $('btnAttach')?.addEventListener('click', () => $('fileInput')?.click());
+      $('fileInput')?.addEventListener('change', async (ev) => {
+        const file = ev.target?.files?.[0];
+        ev.target.value = '';
+        if (!file) return;
+        if (file.size > 8 * 1024 * 1024) {
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = 'File troppo grande (limite massimo 8 MB).';
+          return;
+        }
+        setChatOpen(true);
+        $('replyText').classList.remove('placeholder');
+        $('replyText').textContent = `Analizzo "${file.name}"…`;
+        setStatus('◈ ANALISI FILE MULTIMODALE...', 'osint');
+        try {
+          const b64 = await new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => {
+              const s = String(fr.result || '');
+              const c = s.indexOf(',');
+              resolve(c >= 0 ? s.slice(c + 1) : s);
+            };
+            fr.onerror = reject;
+            fr.readAsDataURL(file);
+          });
+          const payload = { filename: file.name, mimeType: file.type || 'application/octet-stream', contentBase64: b64 };
+          const r = IS_LOCAL
+            ? await fetch('/api/analyze/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+            : await apiFetch('/api/analyze/file', { method: 'POST', body: JSON.stringify(payload) });
+          const d = await r.json().catch(() => ({}));
+          const outTxt = d?.ok ? d.analysis : `Errore analisi: ${d?.error || 'non disponibile'}`;
+          $('replyText').textContent = outTxt;
+          if (d?.ok && !chatMuted) speakReply(outTxt.slice(0, 600), null, null, null);
+        } catch (e) {
+          $('replyText').textContent = `Errore caricamento file: ${e.message}`;
+        } finally {
+          restoreIdleOrListeningStatus();
+        }
+      });
       $('btnChat').addEventListener('click', () => {
         setChatOpen(!chatOpen);
         if (chatOpen) setTimeout(() => $('cmdInput')?.focus(), 140);
