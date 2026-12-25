@@ -689,6 +689,52 @@
       }
     }
 
+    // 7. Background Automation Triggers (Tasker-style local Android rules, v26.0)
+    if (native && window.NeuralogAndroid.listTriggers) {
+      if (/^(?:mostra|elenca|quali)\s+(?:le\s+mie\s+)?regole(?:\s+auto)?/i.test(low)) {
+        const res = safeJsonParse(window.NeuralogAndroid.listTriggers(), {});
+        const list = res?.triggers || [];
+        if (!list.length) return { handled: true, reply: 'Non hai ancora regole automatiche. Prova: "crea regola quando batteria bassa avvisami".' };
+        return { handled: true, reply: `Regole attive (${list.length}): ${list.map((r) => `${r.name} [id:${r.id}]`).join('; ')}.` };
+      }
+      const mDelTr = raw.match(/^(?:elimina|rimuovi|cancella)\s+regola\s+(tr_\d+)/i);
+      if (mDelTr && window.NeuralogAndroid.deleteTrigger) {
+        const ok = window.NeuralogAndroid.deleteTrigger(mDelTr[1]);
+        return { handled: true, reply: ok ? `Regola ${mDelTr[1]} eliminata.` : `Regola ${mDelTr[1]} non trovata.` };
+      }
+      const mNewBat = low.match(/^crea\s+regola\s+(?:quando\s+)?batteria\s+bassa\s+(.+)$/i);
+      if (mNewBat && window.NeuralogAndroid.addTrigger) {
+        const actTxt = mNewBat[1].trim();
+        const action = /silenzios/i.test(actTxt) ? 'set_ringer' : /vibrazion/i.test(actTxt) ? 'set_ringer' : /torcia/i.test(actTxt) ? 'flashlight_on' : 'notify';
+        const value = /silenzios/i.test(actTxt) ? 'silent' : /vibrazion/i.test(actTxt) ? 'vibrate' : actTxt;
+        const out = safeJsonParse(window.NeuralogAndroid.addTrigger(JSON.stringify({ name: `Batteria bassa -> ${actTxt}`, event: 'battery_low', action, value })), {});
+        return { handled: true, reply: out?.ok ? `Regola automatica salvata: quando la batteria è bassa -> ${actTxt}.` : 'Impossibile salvare la regola.' };
+      }
+      const mNewWa = raw.match(/^crea\s+regola\s+(?:quando\s+)?arriva\s+(?:whatsapp|wa)\s+con\s+([^:]+?)(?:\s*[:]\s*|\s+(?:avvisami|rispondi)\s+)(.+)$/i);
+      if (mNewWa && window.NeuralogAndroid.addTrigger) {
+        const kw = mNewWa[1].trim();
+        const val = mNewWa[2].trim();
+        const isReply = /rispondi/i.test(raw);
+        const out = safeJsonParse(window.NeuralogAndroid.addTrigger(JSON.stringify({
+          name: `WA "${kw}" -> ${val}`,
+          event: 'notification_match',
+          appFilter: 'whatsapp',
+          keyword: kw,
+          action: isReply ? 'reply_wa' : 'notify',
+          value: val,
+        })), {});
+        return { handled: true, reply: out?.ok ? `Regola WhatsApp creata: se arriva "${kw}" -> ${val}.` : 'Impossibile creare la regola.' };
+      }
+    }
+
+    // 8. Autonomous Multi-Step Android Screen Agent (DroidRun-style loop, v26.0)
+    const mAgent = raw.match(/^(?:esegui\s+sul\s+telefono|pilota\s+il\s+telefono\s+per|fai\s+in\s+autonomia\s+sul\s+telefono)[:\s]+(.+)$/i);
+    if (mAgent && native && window.NeuralogAndroid.dumpUiTree && window.NeuralogAndroid.executeUiAction) {
+      const goal = mAgent[1].trim();
+      const agentRes = await runAutonomousPhoneAgent(goal, { apiFetch, isLocal });
+      return { handled: true, reply: agentRes.reply };
+    }
+
     // 7. Native Android Hardware & Accessibility 360° Controls
     if (native) {
       if (/(?:accendi|attiva)\s+(?:la\s+)?torcia/i.test(low)) {
@@ -923,8 +969,44 @@
     return null;
   }
 
+  async function runAutonomousPhoneAgent(goal, hooks = {}) {
+    if (!hasNative() || !window.NeuralogAndroid.dumpUiTree || !window.NeuralogAndroid.executeUiAction) {
+      return { ok: false, reply: 'Agente schermo disponibile solo nell\'APK Android nativa.' };
+    }
+    const { apiFetch, isLocal } = hooks;
+    const history = [];
+    for (let step = 1; step <= 8; step++) {
+      const tree = safeJsonParse(window.NeuralogAndroid.dumpUiTree(), { ok: false, nodes: [] });
+      if (!tree?.ok) {
+        return { ok: false, reply: 'Attiva Accessibilità 360° nel pannello ⚡ 360° per avviare l\'agente schermo.' };
+      }
+      const payload = { goal, activePkg: tree.activePkg || '', uiTree: (tree.nodes || []).slice(0, 50), history, step };
+      let plan = null;
+      try {
+        const r = isLocal
+          ? await fetch('/api/agent/phone-step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+          : await apiFetch('/api/agent/phone-step', { method: 'POST', body: JSON.stringify(payload) });
+        plan = await r.json().catch(() => null);
+      } catch {}
+      if (!plan?.ok || !plan.action) {
+        return { ok: false, reply: 'Planner non raggiungibile al momento.' };
+      }
+      if (plan.action === 'done') {
+        return { ok: true, reply: `Obiettivo completato in ${step} passaggi: ${plan.reason || goal}.` };
+      }
+      if (plan.action === 'ask_user') {
+        return { ok: true, reply: `Mi fermo al passo ${step} per tua conferma: ${plan.reason || 'azione sensibile rilevata.'}` };
+      }
+      const execOut = safeJsonParse(window.NeuralogAndroid.executeUiAction(JSON.stringify(plan)), { ok: false });
+      history.push({ step, action: plan.action, text: plan.text || '', ok: Boolean(execOut?.ok) });
+      await new Promise((r) => setTimeout(r, 1250));
+    }
+    return { ok: true, reply: `Completati 8 passaggi automatici per "${goal}". Controlla il risultato sullo schermo.` };
+  }
+
   window.NeuralogDevice = {
     hasNative,
+    runAutonomousPhoneAgent,
     detectPlatform,
     isDesktopPlatform,
     probeDesktopOsAgent,
