@@ -2,416 +2,873 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#00e5ff" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020307" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
-  <title>JARVIS × AI-BRAIN NCM-SWARM v10.0 — Full Multi-LLM Cloud HUD</title>
-  <link rel="stylesheet" href="./styles.css" />
-</head>
-<body>
-  <div class="hud-bg-grid"></div>
-  <div class="hud-scanline"></div>
+  <title>NEURALOG · J.A.R.V.I.S.</title>
+  <style>
+    :root {
+      --bg: #020307;
+      --gold: #f0aa46;
+      --cyan: #00e5ff;
+      --ultron: #ff6a1a;
+      --ok: #35f2a0;
+      --ink: #f4efe6;
+      --dim: rgba(244, 239, 230, 0.56);
+      --line: rgba(240, 170, 70, 0.24);
+      --glass: rgba(10, 14, 24, 0.68);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 68% 58% at 50% 44%, rgba(240, 170, 70, 0.08), rgba(0, 229, 255, 0.03) 45%, rgba(2, 3, 7, 1) 78%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+    .hidden { display: none !important; }
 
-  <!-- PIN SECURITY GATE -->
-  <div id="pinGate" class="pin-overlay">
-    <form id="pinForm" class="pin-card" autocomplete="off">
-      <img src="./icon-jarvis.svg" alt="JARVIS" class="pin-logo" />
-      <h2>J.A.R.V.I.S. OMEGA CLOUD</h2>
-      <p>Accesso protetto 24/7. Inserisci il tuo PIN a 6 cifre (lo stesso del tuo PC locale) per sbloccare l'HUD multi-cloud.</p>
-      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required />
-      <label class="pin-remember">
-        <input id="pinRemember" type="checkbox" checked />
-        <span>Ricorda sessione su questo dispositivo (30 gg)</span>
-      </label>
-      <div id="pinError" class="pin-err"></div>
-      <button id="pinSubmit" class="pin-submit" type="submit">SBLOCCA HUD</button>
-      <div class="pin-nodes-hint" id="pinNodesHint">Failover attivo: CF-PRIMARY → CF-MIRROR</div>
+    /* Minimal PIN Gate (shown ONLY on unauthenticated remote/cloud sessions) */
+    #pinGate {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 40%, rgba(240, 170, 70, 0.14), rgba(2, 3, 7, 0.98) 65%);
+      backdrop-filter: blur(18px);
+    }
+    .pin-brand {
+      letter-spacing: 0.42em;
+      font-size: 0.85rem;
+      color: var(--gold);
+      text-transform: uppercase;
+      opacity: 0.92;
+    }
+    #pinForm {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 280px;
+    }
+    #pinInput {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(240, 170, 70, 0.36);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink);
+      font-size: 1.55rem;
+      letter-spacing: 0.42em;
+      text-align: center;
+      outline: none;
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+    #pinInput:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 26px rgba(240, 170, 70, 0.24);
+    }
+    #pinSubmit {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--gold), #ffcf70);
+      color: #0b0904;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.24em;
+      cursor: pointer;
+    }
+    #pinErr {
+      min-height: 18px;
+      font-size: 0.75rem;
+      color: #ff8a80;
+      letter-spacing: 0.06em;
+    }
+
+    /* Main Minimal Full-Viewport Stage */
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: env(safe-area-inset-top, 18px) 20px calc(env(safe-area-inset-bottom, 16px) + 74px);
+      transition: padding 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.mode-chat #stage {
+      justify-content: flex-start;
+      padding-top: calc(env(safe-area-inset-top, 12px) + 18px);
+    }
+
+    /* Living 3D Neuralog Core */
+    #coreWrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #coreCanvas {
+      width: min(82vw, 430px);
+      height: min(82vw, 430px);
+      max-height: 58dvh;
+      max-width: 58dvh;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1), height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.mode-chat #coreCanvas {
+      width: 170px;
+      height: 170px;
+    }
+    @media (max-width: 600px) {
+      body.mode-chat #coreCanvas {
+        width: 132px;
+        height: 132px;
+      }
+    }
+
+    /* Minimal Identity & Live Status Line */
+    #wordmark {
+      margin-top: 4px;
+      font-size: clamp(0.76rem, 2.2vw, 0.92rem);
+      font-weight: 600;
+      letter-spacing: 0.46em;
+      text-indent: 0.46em;
+      color: rgba(244, 239, 230, 0.88);
+      text-transform: uppercase;
+      user-select: none;
+    }
+    #statusLine {
+      margin-top: 10px;
+      min-height: 20px;
+      font-size: 0.72rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--dim);
+      text-align: center;
+      user-select: none;
+      transition: color 0.3s;
+    }
+    #statusLine.listening { color: var(--cyan); }
+    #statusLine.osint { color: var(--ultron); }
+    #statusLine.speaking { color: var(--gold); }
+
+    /* Tiny non-intrusive connection dot (top-right corner) */
+    #connDot {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 12px) + 12px);
+      right: 16px;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.62rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(244, 239, 230, 0.45);
+      user-select: none;
+    }
+    #connDot i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold);
+      box-shadow: 0 0 8px var(--gold);
+      display: inline-block;
+    }
+    #connDot.pc i {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+
+    /* Minimal Chat Panel (ONLY visible in Chat Mode) */
+    #chatZone {
+      width: 100%;
+      max-width: 720px;
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+      opacity: 0;
+      transform: translateY(14px);
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    body.mode-chat #chatZone {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    #cmdForm {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 8px 6px 18px;
+      border-radius: 999px;
+      background: var(--glass);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+    }
+    #cmdForm:focus-within {
+      border-color: rgba(240, 170, 70, 0.62);
+      box-shadow: 0 0 28px rgba(240, 170, 70, 0.16);
+    }
+    #cmdInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--ink);
+      font-size: 0.98rem;
+      padding: 8px 0;
+    }
+    #cmdInput::placeholder { color: rgba(244, 239, 230, 0.36); }
+    #cmdSend {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, var(--gold), #ffd070);
+      color: #0b0904;
+      font-weight: 900;
+      font-size: 1rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    #replyBox {
+      flex: 1;
+      min-height: 80px;
+      overflow-y: auto;
+      padding: 18px 20px;
+      border-radius: 20px;
+      background: rgba(10, 14, 24, 0.46);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(10px);
+      scrollbar-width: thin;
+    }
+    #replyText {
+      font-size: 0.98rem;
+      line-height: 1.62;
+      color: rgba(244, 239, 230, 0.93);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    #replyText.placeholder {
+      color: rgba(244, 239, 230, 0.34);
+      text-align: center;
+      font-size: 0.88rem;
+    }
+    #sourcesRow {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .src-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(240, 170, 70, 0.08);
+      border: 1px solid rgba(240, 170, 70, 0.28);
+      color: var(--gold);
+      font-size: 0.72rem;
+      text-decoration: none;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .src-pill.drive {
+      background: rgba(0, 229, 255, 0.08);
+      border-color: rgba(0, 229, 255, 0.3);
+      color: var(--cyan);
+    }
+    .src-pill:hover { background: rgba(240, 170, 70, 0.18); }
+
+    /* Ultra-clean 2-mode bottom toggle */
+    #dock {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 14px) + 14px);
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(8, 11, 20, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(16px);
+    }
+    .dock-btn {
+      border: none;
+      background: transparent;
+      color: var(--dim);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      padding: 9px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.25s, color 0.25s, box-shadow 0.25s;
+      white-space: nowrap;
+    }
+    .dock-btn.active {
+      background: rgba(240, 170, 70, 0.18);
+      color: var(--ink);
+      box-shadow: 0 0 18px rgba(240, 170, 70, 0.2);
+    }
+    .dock-btn.mic-on {
+      background: rgba(0, 229, 255, 0.18);
+      color: var(--cyan);
+      box-shadow: 0 0 22px rgba(0, 229, 255, 0.28);
+    }
+    #btnMute {
+      padding: 9px 12px;
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body class="mode-voice">
+  <!-- Tiny connection indicator -->
+  <div id="connDot" title="Stato connessione Neuralog"><i></i><span id="connLabel">OSINT</span></div>
+
+  <!-- Minimal PIN Gate (only when unauthenticated on Cloud/remote) -->
+  <div id="pinGate" class="hidden">
+    <div class="pin-brand">NEURALOG · J.A.R.V.I.S.</div>
+    <form id="pinForm" autocomplete="off">
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required />
+      <div id="pinErr"></div>
+      <button id="pinSubmit" type="submit">ACCEDI</button>
     </form>
   </div>
 
-  <!-- HEADER -->
-  <header class="hud-header">
-    <div class="brand">
-      <div class="brand-dot"></div>
-      <div>
-        <h1>J.A.R.V.I.S. <span>NCM-SWARM v10.0</span></h1>
-        <p class="subtitle">Antigravity · OpenCode · MausBot 24 · Groq 66 + NVIDIA 120B + Gemini + Qwen + ChatGPT · Neuralog/Cortex/Mycelium</p>
-      </div>
+  <!-- Main Stage -->
+  <main id="stage">
+    <div id="coreWrap">
+      <canvas id="coreCanvas" aria-label="NEURALOG JARVIS 3D Core"></canvas>
+      <div id="wordmark">NEURALOG · J.A.R.V.I.S.</div>
+      <div id="statusLine">TOCCA IL NUCLEO · VOCE H24</div>
     </div>
 
-    <div class="header-status">
-      <button id="btnUpgradeSound" class="hud-link-btn" type="button" title="Effetto UPGRADE Martello di Thor (MARK II)">⚡ UPGRADE</button>
-      <a href="./telefono.html" class="hud-link-btn" title="Interfaccia Smartphone MARK II">📱 TELEFONO</a>
-      <span id="pcBridgeBadge" class="hotkey-pill" title="Stato ponte Super-PC ↔ Cloud">CLOUD-SWARM</span>
-      <span id="activeNodeBadge" class="hotkey-pill node-pill-ok" title="Nodo API attivo">CF-PRIMARY</span>
-      <span id="roleBadge" class="hotkey-pill">OWNER</span>
-      <button id="btnCmdPalette" class="hotkey-pill" type="button" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘ K</button>
-      <button id="btnMute" class="hud-link-btn" type="button" title="Voce ON/OFF">🔊</button>
-      <span id="clockDisplay" class="clock">--:--:--</span>
-    </div>
-  </header>
-
-  <!-- MAIN 3-COLUMN HUD -->
-  <main class="hud-grid">
-    <!-- COLONNA SINISTRA -->
-    <section class="panel panel-left">
-      <div class="panel-title">
-        <span>TELEMETRIA &amp; 4 NODI</span>
-        <button id="btnRefreshNodes" class="chip-btn" type="button">↻</button>
-      </div>
-
-      <div class="weather-box">
-        <div>
-          <div class="weather-temp" id="weatherTemp">--°C</div>
-          <div class="weather-desc" id="weatherDesc">Caricamento...</div>
-        </div>
-        <div class="weather-city-wrap">
-          <span id="weatherCity" class="weather-city">Milano</span>
-          <span id="weatherWind" class="weather-wind">Vento -- km/h</span>
-        </div>
-      </div>
-
-      <div class="panel-subtitle">CLUSTER ANTI-CAZZATE</div>
-      <ul class="service-list" id="nodesStatusList">
-        <li><span>Cloudflare Primary</span><span class="svc-pill" id="pill-cf-primary">...</span></li>
-        <li><span>Cloudflare Mirror</span><span class="svc-pill" id="pill-cf-mirror">...</span></li>
-        <li><span>Hostinger Hub</span><span class="svc-pill" id="pill-hostinger">...</span></li>
-        <li><span>GitHub Pages</span><span class="svc-pill" id="pill-gh-pages">...</span></li>
-      </ul>
-
-      <div class="panel-subtitle">IDENTITÀ &amp; PREFERENZE</div>
-      <div class="settings-grid">
-        <label>
-          <span>Personalità</span>
-          <select id="selPersonality">
-            <option value="ironic">Ironico (Iron Man)</option>
-            <option value="executive">Esecutivo (P0/P1)</option>
-            <option value="strategic">Strategico</option>
-          </select>
-        </label>
-        <label>
-          <span>Città meteo</span>
-          <input id="inpCity" type="text" placeholder="Milano" />
-        </label>
-        <button id="btnSaveSettings" class="chip-btn full-col" type="button">Salva Preferenze Cloud</button>
-      </div>
-
-      <div class="panel-subtitle">STATO SWARM &amp; PC-BRIDGE</div>
-      <ul class="service-list">
-        <li><span>Super-PC Bridge</span><span class="svc-pill" id="statPcBridge">...</span></li>
-        <li><span>OpenMausBot 24</span><span class="svc-pill" id="statMausbot">0</span></li>
-        <li><span>AI-BRAIN SSOT</span><span class="svc-pill ok" id="statSsot">1.22M</span></li>
-        <li><span>Pool Cloud LLM</span><span class="svc-pill ok" id="statCloudPool">0</span></li>
-      </ul>
-
-      <div class="panel-subtitle">STATO MEMORIA CLOUD</div>
-      <ul class="service-list">
-        <li><span>Fatti Persona</span><span class="svc-pill ok" id="statFacts">0</span></li>
-        <li><span>Neuroni Sincronizzati</span><span class="svc-pill ok" id="statNeurons">0</span></li>
-        <li><span>Agenda Cloud</span><span class="svc-pill ok" id="statAgenda">0</span></li>
-        <li><span>Lead CRM</span><span class="svc-pill ok" id="statLeads">0</span></li>
-      </ul>
-
-      <button id="btnLogout" class="chip-btn danger-chip full-w" type="button">🔒 Blocca Sessione (Logout)</button>
-    </section>
-
-    <!-- COLONNA CENTRALE -->
-    <section class="panel panel-center" id="centerSection">
-      <div class="reactor-wrap">
-        <canvas id="globoMark2Canvas" width="460" height="460" style="width:180px;height:180px;cursor:grab"></canvas>
-        <canvas id="reactorCanvas" width="220" height="220" class="hidden"></canvas>
-        <div class="reactor-state">
-          <div id="stateLabel" class="state-label">ONLINE</div>
-          <div id="modelLabel" class="model-label">MARK II · Globo Dorato 3D</div>
-        </div>
-      </div>
-
-      <div class="engine-bar">
-        <span class="eng-label">MOTORE AI</span>
-        <select id="selEngine" class="engine-select">
-          <option value="auto">⚡ Swarm Auto (PC + Groq + NVIDIA + Cloud)</option>
-          <option value="groq">Groq GPT-OSS-120B</option>
-          <option value="nvidia">🟢 NVIDIA Nemotron 120B</option>
-          <option value="qwen">Qwen 3.8 / Coder</option>
-          <option value="gemini">Gemini 2.5 / 3.5 Flash</option>
-          <option value="chatgpt">ChatGPT (GPT-4o)</option>
-          <option value="jury">⚖️ Giuria 4-LLM Parallela</option>
-          <option value="mausbot">🤖 OpenMausBot APEX 24</option>
-          <option value="opencode">💻 OpenCode Bus</option>
-          <option value="antigravity">🚀 Antigravity Bus</option>
-          <option value="workers-ai">☁️ Cloudflare Llama 70B</option>
-        </select>
-        <button id="btnCoreToggle" class="chip-btn" type="button">🌐 GLOBO</button>
-      </div>
-
-      <div class="quick-triggers">
-        <button id="btnMic" class="trigger-btn" type="button">🎤 Voce IT</button>
-        <button id="btnBriefing" class="trigger-btn" type="button">☀️ Briefing</button>
-        <button id="btnQuickAiBrain" class="trigger-btn" type="button">🔎 AI-BRAIN 1.22M</button>
-        <button id="btnQuickWarRoom" class="trigger-btn" type="button">⚔ War Room</button>
-        <button id="btnQuickIntel" class="trigger-btn" type="button">🌐 Web Intel</button>
-      </div>
-
-      <div id="chatLog" class="chat-log"></div>
-
-      <form id="chatForm" class="chat-input-bar">
-        <input id="chatInput" type="text" placeholder="Parla o scrivi a JARVIS OMEGA Cloud..." autocomplete="off" />
-        <button class="send-btn" type="submit">INVIA</button>
+    <!-- Simple Command Line + Response Zone (Chat Mode ONLY) -->
+    <section id="chatZone">
+      <form id="cmdForm" autocomplete="off">
+        <input id="cmdInput" type="text" placeholder="Scrivi a NEURALOG JARVIS (Web OSINT · Drive · Swarm)..." />
+        <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
       </form>
-    </section>
-
-    <!-- COLONNA DESTRA -->
-    <section class="panel panel-right" id="rightSection">
-      <div class="tab-bar">
-        <button class="tab-btn active" data-tab="omega" type="button">OMEGA</button>
-        <button class="tab-btn" data-tab="mark2" type="button">MARK II</button>
-        <button class="tab-btn" data-tab="memory" type="button">MEMORY</button>
-        <button class="tab-btn" data-tab="agenda" type="button">AGENDA</button>
-        <button class="tab-btn" data-tab="business" type="button">BUSINESS</button>
-        <button class="tab-btn" data-tab="nodes" type="button">NODI</button>
-      </div>
-
-      <!-- TAB OMEGA -->
-      <div class="tab-pane active" id="tab-omega">
-        <div class="panel-subtitle">⚔ WAR ROOM (3 AGENTI + SINTESI)</div>
-        <div class="inline-form">
-          <input id="wrTopic" type="text" placeholder="Es: Strategia lancio libro su KDP e Funnel..." />
-          <button id="btnRunWarRoom" class="chip-btn" type="button">Avvia</button>
-        </div>
-        <div id="wrOutput" class="scroll-box" style="max-height:175px"></div>
-
-        <div class="panel-subtitle">🌐 WEB INTEL LIVE (NEWS IT + WIKIPEDIA)</div>
-        <div class="inline-form">
-          <input id="intelQuery" type="text" placeholder="Cerca notizie o argomenti..." />
-          <button id="btnRunIntel" class="chip-btn" type="button">Cerca</button>
-        </div>
-        <div id="intelOutput" class="scroll-box" style="max-height:160px"></div>
-
-        <div class="panel-subtitle">🔗 LETTORE URL (SSRF-SHIELD)</div>
-        <div class="inline-form">
-          <input id="urlInput" type="url" placeholder="https://esempio.it/articolo" />
-          <button id="btnReadUrl" class="chip-btn" type="button">Riassumi</button>
-        </div>
-        <div id="urlOutput" class="info-note hidden"></div>
-      </div>
-
-      <!-- TAB MARK II -->
-      <div class="tab-pane" id="tab-mark2">
-        <div class="panel-subtitle">🎨 PERSONALIZZAZIONE MARK II.1</div>
-        <div class="settings-grid">
-          <label><span>Nome Assistente</span><input id="m2Name" type="text" placeholder="JARVIS" /></label>
-          <label><span>Colore Stark</span>
-            <select id="m2Color">
-              <option value="#f0aa46">Oro MARK II</option>
-              <option value="#00e5ff">Cyan Olografico</option>
-              <option value="#ff3b30">Rosso Iron Man</option>
-              <option value="#00e676">Smeraldo</option>
-              <option value="#b388ff">Viola</option>
-            </select>
-          </label>
-          <label class="full-col"><span>Comandi Rapidi (frase → risposta | apri url)</span>
-            <textarea id="m2Commands" rows="3" placeholder="buonanotte → Buonanotte Signore."></textarea>
-          </label>
-          <button id="btnSaveMark2" class="chip-btn full-col" type="button">Salva MARK II su Cloud</button>
-        </div>
-        <div class="panel-subtitle">📝 APPUNTI RAPIDI (di' «appunta che...»)</div>
-        <form id="m2NoteForm" class="inline-form">
-          <input id="m2NoteInput" type="text" placeholder="Nuovo appunto rapido..." required />
-          <button class="chip-btn" type="submit">+</button>
-        </form>
-        <div id="m2NotesList" class="scroll-box" style="max-height:110px"></div>
-        <div class="panel-subtitle">🏠 CASA 3D OLOGRAFICA (DEMO)</div>
-        <canvas id="m2CasaCanvas" style="width:100%;height:140px;display:block;border-radius:8px;border:1px solid var(--border);background:rgba(0,4,12,.65)"></canvas>
-      </div>
-
-      <!-- TAB MEMORY -->
-      <div class="tab-pane" id="tab-memory">
-        <div class="brain-stats">
-          <span>Neuroni D1: <strong id="brainNeuronsCount">0</strong></span>
-          <span>Fatti Persona: <strong id="brainFactsCount">0</strong></span>
-        </div>
-        <div class="graph-container">
-          <canvas id="brainCanvas" width="380" height="195"></canvas>
-          <div id="nodeTooltip" class="node-tooltip hidden"></div>
-        </div>
-        <form id="factForm" class="inline-form">
-          <input id="factKey" type="text" placeholder="Chiave (es. focus)" style="max-width:110px" required />
-          <input id="factVal" type="text" placeholder="Fatto da ricordare..." required />
-          <button class="chip-btn" type="submit">+</button>
-        </form>
-        <div id="factsList" class="scroll-box"></div>
-      </div>
-
-      <!-- TAB AGENDA -->
-      <div class="tab-pane" id="tab-agenda">
-        <div class="panel-subtitle">📅 AGENDA CLOUD 24/7</div>
-        <form id="agendaForm" class="settings-grid">
-          <input id="agTitle" class="full-col" type="text" placeholder="Titolo appuntamento..." required />
-          <input id="agDate" type="date" required />
-          <input id="agTime" type="time" value="09:00" />
-          <button class="chip-btn full-col" type="submit">+ Aggiungi Evento</button>
-        </form>
-        <div id="agendaList" class="scroll-box" style="max-height:290px"></div>
-      </div>
-
-      <!-- TAB BUSINESS -->
-      <div class="tab-pane" id="tab-business">
-        <div class="kpi-grid">
-          <div class="kpi-card"><strong id="kpiRevenue">€0</strong><span>Revenue Cloud</span></div>
-          <div class="kpi-card"><strong id="kpiPipeline">€0</strong><span>Pipeline Lead</span></div>
-        </div>
-        <div class="panel-subtitle">💼 CRM LEADS</div>
-        <form id="leadForm" class="settings-grid">
-          <input id="leadName" type="text" placeholder="Nome / Azienda" required />
-          <input id="leadValue" type="number" min="0" step="50" placeholder="Valore €" />
-          <input id="leadProject" class="full-col" type="text" placeholder="Progetto (es. SICURISSIMO81+, KDP, Neuralog)" />
-          <button class="chip-btn full-col" type="submit">+ Nuovo Lead</button>
-        </form>
-        <div id="leadsList" class="scroll-box" style="max-height:145px"></div>
-
-        <div class="panel-subtitle">💶 REGISTRA ENTRATA</div>
-        <form id="revForm" class="inline-form">
-          <input id="revProject" type="text" placeholder="Progetto" required />
-          <input id="revAmount" type="number" step="0.01" placeholder="€" style="max-width:85px" required />
-          <button class="chip-btn" type="submit">+</button>
-        </form>
-      </div>
-
-      <!-- TAB NODI -->
-      <div class="tab-pane" id="tab-nodes">
-        <div class="panel-subtitle">🛡️ ARCHITETTURA RIDONDATA (4 NODI LIVE)</div>
-        <div id="nodesCardsBox" class="scroll-box" style="max-height:240px"></div>
-
-        <div class="panel-subtitle">🏠 PC HOME BRIDGE (OPZIONALE)</div>
-        <div class="inline-form">
-          <input id="inpCustomBridge" type="url" placeholder="https://tuo-bridge-privato.example" />
-          <button id="btnSaveBridge" class="chip-btn" type="button">Salva</button>
-        </div>
-
-        <div class="info-note">
-          <strong>Installa su Smartphone (PWA):</strong><br/>
-          • <strong>Android (Chrome/Brave):</strong> Menu ⋮ → <em>Aggiungi a schermata Home</em>.<br/>
-          • <strong>iPhone (Safari):</strong> Condividi ↑ → <em>Aggiungi alla schermata Home</em>.<br/>
-          Puoi installarlo da qualsiasi dei 4 URL sopra: in caso di manutenzione di un nodo, la PWA passa automaticamente al successivo!
-        </div>
+      <div id="replyBox">
+        <div id="replyText" class="placeholder">In attesa di comando.</div>
+        <div id="sourcesRow"></div>
       </div>
     </section>
   </main>
 
-  <!-- COMMAND PALETTE -->
-  <div id="cmdPalette" class="cmd-palette hidden">
-    <div class="cmd-card">
-      <input id="cmdSearch" type="text" placeholder="Comando rapido (es. briefing, war room, nodi)..." />
-      <div id="cmdList" class="cmd-list"></div>
-    </div>
-  </div>
-
-  <!-- MOBILE BOTTOM DOCK -->
-  <nav class="mobile-dock">
-    <button data-dock="chat" type="button">💬<span>Chat</span></button>
-    <button data-dock="omega" type="button">⚔<span>Omega</span></button>
-    <button data-dock="memory" type="button">🧠<span>Memory</span></button>
-    <button data-dock="agenda" type="button">📅<span>Agenda</span></button>
-    <button data-dock="nodes" type="button">🛡️<span>Nodi</span></button>
+  <!-- Minimal 2-Mode Dock -->
+  <nav id="dock" aria-label="Modalità">
+    <button id="btnModeVoice" class="dock-btn active" type="button">🎙 VOCE H24</button>
+    <button id="btnModeChat" class="dock-btn" type="button">⌨ CHAT</button>
+    <button id="btnMute" class="dock-btn hidden" type="button" title="Voce ON/OFF">🔊</button>
   </nav>
 
   <script src="./config.js"></script>
-  <script src="./globo.js"></script>
-  <script src="./suoni.js"></script>
-  <script src="./casa3d.js"></script>
-  <script src="./app.js"></script>
+  <script src="./neuralog_core3d.js"></script>
   <script>
     (() => {
-      const gc = document.getElementById('globoMark2Canvas');
-      const rc = document.getElementById('reactorCanvas');
-      const globo = window.GloboDorato && gc ? window.GloboDorato(gc) : null;
-      if (globo && globo.nasci) globo.nasci(1800);
-      const casaEl = document.getElementById('m2CasaCanvas');
-      const casa = window.Casa3D && casaEl ? window.Casa3D(casaEl) : null;
-      if (casa) casa.stanze = [
-        { nome: 'Studio AI', temp: 22.4, co2: 610 },
-        { nome: 'Soggiorno', temp: 20.8, co2: 540 },
-        { nome: 'Ufficio', temp: 21.5, co2: 720 },
-        { nome: 'Notte', temp: 18.6, co2: 490 },
-      ];
-      let showGlobo = true;
-      document.getElementById('btnCoreToggle')?.addEventListener('click', (e) => {
-        showGlobo = !showGlobo;
-        gc?.classList.toggle('hidden', !showGlobo);
-        rc?.classList.toggle('hidden', showGlobo);
-        e.currentTarget.textContent = showGlobo ? '🌐 GLOBO' : '⚛ REATTORE';
-      });
-      document.getElementById('btnUpgradeSound')?.addEventListener('click', () => {
-        try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); if (window.martelloDiThor) window.martelloDiThor(ctx); } catch {}
-        if (globo && globo.nasci) globo.nasci(2500);
-      });
-      const stEl = document.getElementById('stateLabel');
-      if (globo && stEl) {
-        new MutationObserver(() => {
-          const t = (stEl.textContent || '').toUpperCase();
-          globo.stato = t.includes('ASCOLT') ? 'ascolto' : t.includes('ELAB') ? 'elabora' : t.includes('PARL') ? 'parla' : 'riposo';
-        }).observe(stEl, { childList: true, characterData: true, subtree: true });
+      const $ = (id) => document.getElementById(id);
+      const CFG = window.JARVIS_CLOUD_CONFIG || null;
+      const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '4200';
+      const TOKEN_KEY = 'jarvis_omega_cloud_token';
+      let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+
+      let mode = 'voice'; // 'voice' | 'chat'
+      let voiceH24Active = false;
+      let isBusy = false;
+      let isSpeaking = false;
+      let chatMuted = false;
+      let recognition = null;
+      let restartTimer = null;
+      let micStream = null;
+      let audioCtx = null;
+      let analyser = null;
+      let micRaf = 0;
+      let currentAudioEl = null;
+      let speakingSimTimer = null;
+
+      if ('serviceWorker' in navigator && !IS_LOCAL) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
-      // Wire MARK II save & quick notes using existing token + failover
-      const cfg = window.JARVIS_CLOUD_CONFIG || { endpoints: [{ url: location.origin }] };
-      async function m2Fetch(path, opts = {}) {
-        const tok = localStorage.getItem('jarvis_omega_cloud_token') || sessionStorage.getItem('jarvis_omega_cloud_token') || '';
-        for (const ep of cfg.endpoints) {
-          try {
-            const r = await fetch(ep.url + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, ...(opts.headers || {}) } });
-            if (r.ok || r.status < 500) return r;
-          } catch {}
+
+      // Initialize Living 3D Neuralog Core
+      const core = window.NeuralogCore3D ? window.NeuralogCore3D($('coreCanvas'), {
+        onTap: () => {
+          if (isSpeaking) {
+            stopSpeaking();
+            if (voiceH24Active) scheduleListenRestart(250);
+            return;
+          }
+          if (mode === 'voice') {
+            toggleVoiceH24();
+          } else {
+            core?.pulseBurst();
+          }
+        },
+      }) : null;
+
+      function setStatus(text, visualState = 'idle') {
+        const el = $('statusLine');
+        el.textContent = text;
+        el.className = visualState === 'idle' ? '' : visualState;
+        core?.setState(visualState);
+      }
+
+      function setMode(next) {
+        mode = next;
+        document.body.classList.toggle('mode-voice', next === 'voice');
+        document.body.classList.toggle('mode-chat', next === 'chat');
+        $('btnModeVoice').classList.toggle('active', next === 'voice' && !voiceH24Active);
+        $('btnModeVoice').classList.toggle('mic-on', voiceH24Active);
+        $('btnModeChat').classList.toggle('active', next === 'chat');
+        $('btnMute').classList.toggle('hidden', next !== 'chat');
+        if (next === 'chat') {
+          stopVoiceH24(false);
+          setStatus('PRONTO · OSINT WEB + DRIVE', 'idle');
+          setTimeout(() => $('cmdInput')?.focus(), 220);
+        } else {
+          if (!voiceH24Active) setStatus('TOCCA IL NUCLEO · VOCE H24', 'idle');
         }
-        throw new Error('offline');
       }
-      function applyAccent(hex) {
-        if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
-        const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
-        document.documentElement.style.setProperty('--accent', hex);
-        document.documentElement.style.setProperty('--accent-rgb', `${r},${g},${b}`);
-        document.documentElement.style.setProperty('--border', `rgba(${r},${g},${b},0.32)`);
+
+      // Unified Local/Cloud Failover API
+      function getEndpoints() {
+        if (IS_LOCAL || !CFG || !Array.isArray(CFG.endpoints) || !CFG.endpoints.length) {
+          return [{ id: 'local', url: '' }];
+        }
+        return CFG.endpoints;
       }
-      async function loadM2() {
+
+      async function apiFetch(path, opts = {}, auth = true) {
+        const eps = getEndpoints();
+        let lastErr = null;
+        for (const ep of eps) {
+          const headers = new Headers(opts.headers || {});
+          if (auth && token && !IS_LOCAL) headers.set('Authorization', `Bearer ${token}`);
+          if (opts.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+          try {
+            const res = await fetch(`${ep.url}${path}`, { ...opts, headers });
+            if (res.status === 401 && auth && !IS_LOCAL) {
+              token = '';
+              localStorage.removeItem(TOKEN_KEY);
+              sessionStorage.removeItem(TOKEN_KEY);
+              showPinGate('Sessione scaduta.');
+              throw new Error('UNAUTHORIZED');
+            }
+            return res;
+          } catch (e) {
+            if (e.message === 'UNAUTHORIZED') throw e;
+            lastErr = e;
+          }
+        }
+        throw lastErr || new Error('Connessione assente');
+      }
+
+      function showPinGate(errMsg = '') {
+        $('pinGate').classList.remove('hidden');
+        $('pinErr').textContent = errMsg;
+        setTimeout(() => $('pinInput')?.focus(), 60);
+      }
+
+      async function checkConnectionStatus() {
         try {
-          const c = await (await m2Fetch('/api/mark2/config')).json();
-          if (c.assistantName) document.getElementById('m2Name').value = c.assistantName;
-          if (c.colorHex) { document.getElementById('m2Color').value = c.colorHex; applyAccent(c.colorHex); }
-          if (typeof c.customCommands === 'string') document.getElementById('m2Commands').value = c.customCommands;
-        } catch {}
-        try {
-          const d = await (await m2Fetch('/api/mark2/notes')).json();
-          const box = document.getElementById('m2NotesList');
-          box.innerHTML = '';
-          for (const n of (d.notes || []).slice(0, 15)) {
-            const row = document.createElement('div'); row.className = 'item-row';
-            row.innerHTML = `<div>${n.content}</div>`;
-            const cp = document.createElement('button'); cp.className = 'chip-btn'; cp.textContent = 'COPIA';
-            cp.onclick = () => navigator.clipboard?.writeText(n.content);
-            row.appendChild(cp); box.appendChild(row);
+          if (IS_LOCAL) {
+            const r = await fetch('/api/health');
+            const d = await r.json();
+            $('connDot').classList.add('pc');
+            $('connLabel').textContent = d.swarmOnline ? 'PC-SWARM' : 'LOCALE';
+            return;
+          }
+          const r = await apiFetch('/api/bridge/status');
+          const d = await r.json();
+          if (d.pcOnline) {
+            $('connDot').classList.add('pc');
+            $('connLabel').textContent = 'PC-SWARM';
+          } else {
+            $('connDot').classList.remove('pc');
+            $('connLabel').textContent = 'CLOUD-OSINT';
           }
         } catch {}
       }
-      document.getElementById('btnSaveMark2')?.addEventListener('click', async () => {
-        const hex = document.getElementById('m2Color').value;
-        applyAccent(hex);
-        await m2Fetch('/api/mark2/config', { method: 'POST', body: JSON.stringify({
-          assistantName: document.getElementById('m2Name').value.trim() || 'JARVIS',
-          colorHex: hex,
-          customCommands: document.getElementById('m2Commands').value,
-        })});
+
+      // Real-time Microphone Level Metering -> Drives 3D Core
+      async function startMicMeter() {
+        try {
+          if (micStream) return;
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = audioCtx.createMediaStreamSource(micStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            if (!micStream || !analyser) return;
+            analyser.getByteFrequencyData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) sum += buf[i];
+            const lvl = Math.min(1, (sum / buf.length) / 72);
+            if (!isSpeaking) core?.setAudioLevel(lvl);
+            micRaf = requestAnimationFrame(tick);
+          };
+          tick();
+        } catch {}
+      }
+
+      function stopMicMeter() {
+        cancelAnimationFrame(micRaf);
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+        analyser = null;
+      }
+
+      // Voice Output (Local HD edge-tts -> Fallback Italian Web Speech)
+      function stopSpeaking() {
+        isSpeaking = false;
+        clearInterval(speakingSimTimer);
+        if (currentAudioEl) {
+          try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch {}
+          currentAudioEl = null;
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+      }
+
+      function startSpeakingPulse() {
+        clearInterval(speakingSimTimer);
+        speakingSimTimer = setInterval(() => {
+          if (!isSpeaking) return clearInterval(speakingSimTimer);
+          core?.setAudioLevel(0.28 + Math.random() * 0.56);
+        }, 90);
+      }
+
+      function speakReply(text, audioUrl) {
+        return new Promise((resolve) => {
+          stopSpeaking();
+          const clean = String(text || '')
+            .replace(/https?:\/\/\S+/g, '')
+            .replace(/[*#_`>~]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!clean) return resolve();
+
+          isSpeaking = true;
+          setStatus('◉ NEURALOG PARLA', 'speaking');
+          startSpeakingPulse();
+
+          const finish = () => {
+            isSpeaking = false;
+            clearInterval(speakingSimTimer);
+            resolve();
+          };
+
+          if (audioUrl) {
+            const audio = new Audio(audioUrl);
+            currentAudioEl = audio;
+            audio.onended = finish;
+            audio.onerror = () => {
+              currentAudioEl = null;
+              speakBrowser(clean, finish);
+            };
+            audio.play().catch(() => speakBrowser(clean, finish));
+            return;
+          }
+          speakBrowser(clean, finish);
+        });
+      }
+
+      function speakBrowser(clean, done) {
+        if (!('speechSynthesis' in window)) return done();
+        try {
+          const u = new SpeechSynthesisUtterance(clean.slice(0, 900));
+          const voices = window.speechSynthesis.getVoices();
+          const itVoice = voices.find((v) => /it[-_]IT/i.test(v.lang) && /diego|cosimo|luca|male|elsa|google/i.test(v.name))
+            || voices.find((v) => /it[-_]IT/i.test(v.lang));
+          if (itVoice) u.voice = itVoice;
+          u.lang = 'it-IT';
+          u.rate = 1.04;
+          u.pitch = 0.96;
+          u.onend = done;
+          u.onerror = done;
+          window.speechSynthesis.speak(u);
+        } catch {
+          done();
+        }
+      }
+
+      // Send Message to NEURALOG JARVIS (Voice-only OR Minimal Chat)
+      async function sendQuery(text, fromVoice = false) {
+        const msg = String(text || '').trim();
+        if (!msg || isBusy) return;
+        isBusy = true;
+
+        // Pause recognition while thinking/speaking to prevent echo
+        if (recognition) {
+          try { recognition.abort(); } catch {}
+        }
+
+        setStatus('◈ RICERCA OSINT · DRIVE · SWARM...', 'osint');
+        core?.pulseBurst();
+
+        if (!fromVoice) {
+          $('cmdInput').value = '';
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = 'Elaborazione in corso…';
+          $('sourcesRow').innerHTML = '';
+        }
+
+        try {
+          const res = await apiFetch('/api/chat', {
+            method: 'POST',
+            body: JSON.stringify({
+              message: msg,
+              engine: 'auto',
+              voiceOnly: fromVoice,
+              audio: fromVoice ? true : !chatMuted,
+              channel: fromVoice ? 'voice-h24' : 'minimal-chat',
+            }),
+          });
+          const d = await res.json();
+          const reply = d.reply || 'Nessuna risposta ricevuta.';
+
+          if (d.pcLinked || IS_LOCAL) {
+            $('connDot').classList.add('pc');
+            $('connLabel').textContent = 'PC-SWARM';
+          }
+
+          if (!fromVoice) {
+            $('replyText').textContent = reply;
+            const sRow = $('sourcesRow');
+            sRow.innerHTML = '';
+            for (const src of (d.sources || []).slice(0, 6)) {
+              if (!src?.url) continue;
+              const a = document.createElement('a');
+              a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
+              a.href = src.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
+              sRow.appendChild(a);
+            }
+          }
+
+          if (fromVoice || !chatMuted) {
+            await speakReply(reply, d.audioUrl || null);
+          }
+        } catch (e) {
+          const errTxt = 'Connessione temporaneamente non disponibile.';
+          if (!fromVoice) $('replyText').textContent = `${errTxt} (${e.message})`;
+          if (fromVoice) await speakReply(errTxt, null);
+        } finally {
+          isBusy = false;
+          if (voiceH24Active && mode === 'voice') {
+            setStatus('● IN ASCOLTO H24', 'listening');
+            scheduleListenRestart(350);
+          } else {
+            setStatus(mode === 'voice' ? 'TOCCA IL NUCLEO · VOCE H24' : 'PRONTO · OSINT WEB + DRIVE', 'idle');
+          }
+        }
+      }
+
+      // Continuous H24 Hands-Free Voice Loop (Explicit User Activation + Transparent Indicator)
+      function scheduleListenRestart(delayMs = 450) {
+        clearTimeout(restartTimer);
+        if (!voiceH24Active || mode !== 'voice' || isBusy || isSpeaking) return;
+        restartTimer = setTimeout(startRecognitionOnce, delayMs);
+      }
+
+      function startRecognitionOnce() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          setStatus('USA MODALITÀ CHAT · BROWSER SENZA MICROFONO', 'idle');
+          voiceH24Active = false;
+          return;
+        }
+        if (!voiceH24Active || mode !== 'voice' || isBusy || isSpeaking) return;
+
+        try {
+          if (recognition) { try { recognition.abort(); } catch {} }
+          recognition = new SR();
+          recognition.lang = 'it-IT';
+          recognition.continuous = true;
+          recognition.interimResults = true;
+
+          recognition.onstart = () => {
+            setStatus('● IN ASCOLTO H24', 'listening');
+          };
+
+          recognition.onresult = (ev) => {
+            let finalText = '';
+            let interimText = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const t = ev.results[i][0]?.transcript || '';
+              if (ev.results[i].isFinal) finalText += t;
+              else interimText += t;
+            }
+            if (interimText.trim() && !isBusy && !isSpeaking) {
+              setStatus(`« ${interimText.trim().slice(-42)} »`, 'listening');
+            }
+            if (finalText.trim() && !isBusy && !isSpeaking) {
+              sendQuery(finalText.trim(), true);
+            }
+          };
+
+          recognition.onerror = (ev) => {
+            if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+              voiceH24Active = false;
+              $('btnModeVoice').classList.remove('mic-on');
+              stopMicMeter();
+              setStatus('CONSENTI IL MICROFONO PER VOCE H24', 'idle');
+            }
+          };
+
+          recognition.onend = () => {
+            if (voiceH24Active && mode === 'voice' && !isBusy && !isSpeaking) {
+              scheduleListenRestart(350);
+            }
+          };
+
+          recognition.start();
+        } catch {
+          scheduleListenRestart(900);
+        }
+      }
+
+      async function toggleVoiceH24() {
+        if (voiceH24Active) {
+          stopVoiceH24(true);
+          return;
+        }
+        // Unlock audio context / SpeechSynthesis on mobile user gesture
+        try {
+          if ('speechSynthesis' in window) window.speechSynthesis.resume();
+        } catch {}
+        voiceH24Active = true;
+        $('btnModeVoice').classList.add('mic-on');
+        $('btnModeVoice').textContent = '● IN ASCOLTO';
+        setStatus('● IN ASCOLTO H24', 'listening');
+        await startMicMeter();
+        startRecognitionOnce();
+      }
+
+      function stopVoiceH24(resetStatus = true) {
+        voiceH24Active = false;
+        clearTimeout(restartTimer);
+        stopSpeaking();
+        stopMicMeter();
+        if (recognition) {
+          try { recognition.abort(); } catch {}
+          recognition = null;
+        }
+        $('btnModeVoice').classList.remove('mic-on');
+        $('btnModeVoice').textContent = '🎙 VOCE H24';
+        if (resetStatus) setStatus('TOCCA IL NUCLEO · VOCE H24', 'idle');
+      }
+
+      // Wire Dock & Form Events
+      $('btnModeVoice').addEventListener('click', () => {
+        if (mode !== 'voice') {
+          setMode('voice');
+          toggleVoiceH24();
+        } else {
+          toggleVoiceH24();
+        }
       });
-      document.getElementById('m2NoteForm')?.addEventListener('submit', async (e) => {
+      $('btnModeChat').addEventListener('click', () => setMode('chat'));
+      $('btnMute').addEventListener('click', () => {
+        chatMuted = !chatMuted;
+        $('btnMute').textContent = chatMuted ? '🔇' : '🔊';
+        if (chatMuted) stopSpeaking();
+      });
+      $('cmdForm').addEventListener('submit', (e) => {
         e.preventDefault();
-        const val = document.getElementById('m2NoteInput').value.trim(); if (!val) return;
-        await m2Fetch('/api/mark2/notes', { method: 'POST', body: JSON.stringify({ content: val }) });
-        document.getElementById('m2NoteInput').value = '';
-        loadM2();
+        sendQuery($('cmdInput').value, false);
       });
-      document.querySelector('[data-tab="mark2"]')?.addEventListener('click', loadM2);
-      setTimeout(loadM2, 1200);
+
+      // PIN Login (Cloud/remote only)
+      $('pinForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pin = $('pinInput').value.trim();
+        if (!/^\d{6}$/.test(pin)) {
+          $('pinErr').textContent = 'Inserisci 6 cifre.';
+          return;
+        }
+        $('pinErr').textContent = 'Verifica…';
+        try {
+          const r = await apiFetch('/api/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ pin }),
+          }, false);
+          const d = await r.json();
+          if (!r.ok || !d.token) {
+            $('pinErr').textContent = d.error || 'PIN errato.';
+            return;
+          }
+          token = d.token;
+          localStorage.setItem(TOKEN_KEY, token);
+          $('pinInput').value = '';
+          $('pinGate').classList.add('hidden');
+          checkConnectionStatus();
+        } catch (err) {
+          $('pinErr').textContent = err.message;
+        }
+      });
+
+      // Boot
+      if (!IS_LOCAL && !token) {
+        showPinGate();
+      } else {
+        checkConnectionStatus();
+      }
+      setInterval(() => { if (IS_LOCAL || token) checkConnectionStatus(); }, 45000);
     })();
   </script>
 </body>

@@ -10,7 +10,7 @@
  * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
  * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '10.0-ncm-swarm-cloud';
+const VERSION = '11.0-neuralog-osint-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -25,6 +25,8 @@ const ALLOWED_ORIGINS = new Set([
 const ALLOWED_ASSETS = new Set([
   '/index.html',
   '/telefono.html',
+  '/console.html',
+  '/neuralog_core3d.js',
   '/styles.css',
   '/app.js',
   '/config.js',
@@ -324,19 +326,12 @@ async function fetchWebIntelCloud(query) {
   const q = (cleanWords.join(' ') || String(query || '').trim()).slice(0, 120);
   const isGenericNews = !cleanWords.length || /^(news|notizie|cronaca|primo piano)$/i.test(q);
 
-  const [ansaRes, rssRes, wikiRes] = await Promise.allSettled([
-    fetch('https://www.ansa.it/sito/ansait_rss.xml', {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(6000),
-    }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
-    fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q || 'Italia')}&hl=it&gl=IT&ceid=IT:it`, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(6000),
-    }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
-    fetch(`https://it.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent((q || 'Italia').replace(/\s+/g, '_'))}`, {
-      headers: { 'User-Agent': 'JarvisOmniscient/9.0' },
-      signal: AbortSignal.timeout(5000),
-    }).then((r) => (r.ok ? r.json() : null)),
+  const [ansaRes, rssRes, wikiRes, hnRes, ddgRes] = await Promise.allSettled([
+    fetch('https://www.ansa.it/sito/ansait_rss.xml', { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
+    fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q || 'Italia')}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
+    fetch(`https://it.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent((q || 'Italia').replace(/\s+/g, '_'))}`, { headers: { 'User-Agent': 'NeuralogJarvis/11.0' }, signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q || 'AI')}&hitsPerPage=4`, { headers: { 'User-Agent': 'NeuralogJarvis/11.0' }, signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q || 'AI')}&format=json&no_html=1&skip_disambig=1`, { headers: { 'User-Agent': 'NeuralogJarvis/11.0' }, signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)),
   ]);
 
   const parseRss = (xml, defaultSource, limit = 15) => {
@@ -1345,6 +1340,10 @@ export default {
         if (typeof b.mirco_dossier === 'string' && b.mirco_dossier.trim()) {
           await kvPut(env, 'data:mirco_dossier', b.mirco_dossier.slice(0, 12000));
           applied += 1;
+        }
+        if (Array.isArray(b.drive_index_compact)) {
+          await kvPut(env, 'data:drive_index_compact', b.drive_index_compact.slice(0, 450));
+          applied += b.drive_index_compact.length;
         }
         logAudit(env, ctx, 'sync.push', 'owner');
         return jsonResponse(request, { ok: true, applied });
