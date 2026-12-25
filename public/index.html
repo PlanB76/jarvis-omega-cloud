@@ -119,7 +119,7 @@
     #statusLine.osint { color: var(--ultron); }
     #statusLine.speaking { color: var(--gold); }
     #micMeter {
-      width: 120px; height: 3px; margin-top: 6px; border-radius: 999px;
+      width: 120px; height: 4px; margin-top: 8px; border-radius: 999px;
       background: rgba(0, 229, 255, 0.14); overflow: hidden;
     }
     #micMeterFill {
@@ -1081,6 +1081,7 @@
         window.NeuralogVoice?.prepareGesture?.();
         unlockAudio();
         if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
+        $('btnVoice').textContent = '◈ AVVIO...';
         setStatus('◈ ATTIVAZIONE MICROFONO...', 'listening');
 
         try {
@@ -1206,24 +1207,12 @@
       async function autoArmListening() {
         if (micAutoTried) return;
         micAutoTried = true;
+        // Auto-start ONLY when explicitly launched by Android Assistant intent (?auto_listen=1)
+        // Normal page loads start clean so the first double-tap / click ALWAYS turns listening ON.
         const autoParam = new URLSearchParams(location.search).get('auto_listen') === '1';
         if (autoParam) {
           await startVoiceH24(true);
-          return;
         }
-        if (localStorage.getItem(LISTEN_PREF_KEY) === 'off') return;
-        try {
-          if (navigator.permissions?.query) {
-            const p = await navigator.permissions.query({ name: 'microphone' });
-            if (p.state === 'granted') {
-              await startVoiceH24(false);
-              const vs = window.NeuralogVoice?.getState?.();
-              if (voiceH24Active && vs?.audioState === 'suspended') {
-                setStatus('DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO', 'idle');
-              }
-            }
-          }
-        } catch {}
       }
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });

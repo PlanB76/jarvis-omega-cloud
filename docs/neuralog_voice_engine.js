@@ -352,38 +352,41 @@
       if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
     } catch {}
 
-    // 2. Acquire real microphone stream first (honest permission errors!)
-    let stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-      });
-    } catch (err) {
-      return mapMicError(err);
+    // 2 & 3. Acquire real microphone stream + mint ephemeral token IN PARALLEL (zero API key in browser!)
+    const tokenPromise = (async () => {
+      try {
+        const ac = new AbortController();
+        const tTimer = setTimeout(() => ac.abort(), 7000);
+        const tRes = isLocal
+          ? await fetch('/api/live/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal })
+          : await apiFetch('/api/live/token', { method: 'POST', body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal });
+        clearTimeout(tTimer);
+        if (tRes && tRes.ok) return await tRes.json();
+      } catch {}
+      return null;
+    })();
+
+    const micPromise = navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
+
+    const [micSettled, tokSettled] = await Promise.allSettled([micPromise, tokenPromise]);
+    if (micSettled.status === 'rejected') {
+      return mapMicError(micSettled.reason);
     }
+    const stream = micSettled.value;
+    const tok = tokSettled.status === 'fulfilled' ? tokSettled.value : null;
 
     const track = stream.getAudioTracks().find((t) => t.readyState === 'live');
     if (!track) {
       stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
       return { ok: false, code: 'no_live_track', message: 'TRACCIA MICROFONO NON ATTIVA' };
     }
-
-    // 3. Mint short-lived ephemeral token (ZERO API key in browser!)
-    let tok = null;
-    try {
-      const ac = new AbortController();
-      const tTimer = setTimeout(() => ac.abort(), 7000);
-      const tRes = isLocal
-        ? await fetch('/api/live/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal })
-        : await apiFetch('/api/live/token', { method: 'POST', body: JSON.stringify({ voice: 'Aoede' }), signal: ac.signal });
-      clearTimeout(tTimer);
-      if (tRes && tRes.ok) tok = await tRes.json();
-    } catch {}
 
     if (!tok?.ok || !tok?.token || !tok?.wsUrl) {
       stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
