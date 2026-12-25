@@ -249,6 +249,28 @@
       border: 1px solid rgba(0, 229, 255, 0.35); background: rgba(0, 229, 255, 0.1); color: var(--cyan);
     }
     .p360-meta { color: var(--muted); font-size: 0.72rem; line-height: 1.45; margin-top: 6px; }
+    .p360-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .p360-tab {
+      flex: 1; padding: 7px 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.04); color: var(--muted); font-size: 0.72rem; font-weight: 600; cursor: pointer;
+    }
+    .p360-tab.active { background: rgba(0,229,255,0.16); border-color: rgba(0,229,255,0.5); color: var(--cyan); }
+    .p360-pane.hidden { display: none; }
+    .p360-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; max-height: 220px; overflow-y: auto; }
+    .p360-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px;
+      border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); font-size: 0.73rem;
+    }
+    .p360-row .row-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .p360-mini {
+      padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(0,229,255,0.3);
+      background: rgba(0,229,255,0.1); color: var(--ink); font-size: 0.68rem; cursor: pointer; text-decoration: none;
+    }
+    .p360-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .p360-form input, .p360-form select {
+      padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16);
+      background: #0d1526; color: var(--ink); font-size: 0.74rem;
+    }
   </style>
 </head>
 <body>
@@ -305,23 +327,71 @@
   <div id="panel360" class="hidden" role="dialog" aria-label="Pannello Controllo 360° NEURALOG">
     <div class="p360-card">
       <div class="p360-head">
-        <strong id="p360Title">⚡ NEURALOG OMNI-OS 360°</strong>
+        <strong id="p360Title">⚡ NEURALOG v27.0 APEX</strong>
         <button id="p360Close" class="p360-close" type="button">✕</button>
       </div>
-      <div id="p360Status" class="p360-meta">Scansione sistema operativo e app LLM…</div>
-      <div id="p360Actions" class="p360-grid"></div>
-      <div id="p360SectionLabel" class="p360-meta"><strong>App & LLM rilevate sul dispositivo:</strong></div>
-      <div id="p360Llms" class="p360-llms"></div>
-      <div id="p360Hint" class="p360-meta" style="margin-top:12px;">
-        Comandi: <em>"Apri Gmail"</em>, <em>"Apri ChatGPT"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Leggi le mie e-mail"</em>, <em>"Quali LLM ho?"</em>, <em>"Metti in pausa"</em>.
+      <div class="p360-tabs">
+        <button id="tab360Main" class="p360-tab active" type="button">⚡ 360°</button>
+        <button id="tab360Rules" class="p360-tab" type="button">⚙ Regole</button>
+        <button id="tab360Docs" class="p360-tab" type="button">📄 Documenti</button>
+      </div>
+
+      <div id="pane360Main" class="p360-pane">
+        <div id="p360Status" class="p360-meta">Scansione sistema operativo e app LLM…</div>
+        <div id="p360Actions" class="p360-grid"></div>
+        <div id="p360SectionLabel" class="p360-meta"><strong>App & LLM rilevate sul dispositivo:</strong></div>
+        <div id="p360Llms" class="p360-llms"></div>
+        <div id="p360Hint" class="p360-meta" style="margin-top:12px;">
+          Comandi: <em>"Apri Gmail"</em>, <em>"Scrivimi un messaggio su wa"</em>, <em>"Leggi le mie e-mail"</em>, <em>"Crea un pdf su ..."</em>.
+        </div>
+      </div>
+
+      <div id="pane360Rules" class="p360-pane hidden">
+        <div id="p360RulesStatus" class="p360-meta">Regole automatiche in background (APK Android).</div>
+        <div id="p360RulesList" class="p360-list"></div>
+        <div id="p360RuleForm" class="p360-form">
+          <select id="rfEvent">
+            <option value="battery_low">Batteria bassa</option>
+            <option value="power_connected">Caricatore collegato</option>
+            <option value="power_disconnected">Caricatore scollegato</option>
+            <option value="bluetooth_connected">Bluetooth collegato</option>
+            <option value="notification_match">Notifica WhatsApp / App</option>
+          </select>
+          <input id="rfKeyword" type="text" placeholder="Parola chiave (es. urgente, opzionale)" />
+          <select id="rfAction">
+            <option value="notify">Mostra notifica</option>
+            <option value="set_ringer">Imposta suoneria (vibrate/silent/normal)</option>
+            <option value="flashlight_on">Accendi torcia</option>
+            <option value="flashlight_off">Spegni torcia</option>
+            <option value="reply_wa">Risposta rapida WhatsApp</option>
+          </select>
+          <input id="rfValue" type="text" placeholder="Valore / testo azione (es. vibrate o Arrivo!)" />
+          <button id="rfAddBtn" class="p360-btn" type="button">+ Crea Regola Automatica</button>
+        </div>
+      </div>
+
+      <div id="pane360Docs" class="p360-pane hidden">
+        <div id="p360DocsStatus" class="p360-meta">Document &amp; Canvas Factory (.pdf, .docx, .xlsx, .pptx, .html)</div>
+        <div id="p360DocsList" class="p360-list"></div>
+        <div class="p360-form">
+          <select id="dfFormat">
+            <option value="pdf">PDF (.pdf)</option>
+            <option value="docx">Word (.docx)</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="pptx">PowerPoint (.pptx)</option>
+            <option value="html">Canvas HTML (.html)</option>
+          </select>
+          <input id="dfTopic" type="text" placeholder="Argomento del documento da generare…" />
+          <button id="dfGenBtn" class="p360-btn" type="button">+ Genera Documento Reale</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <script src="./config.js?v=26.0"></script>
-  <script src="./neuralog_device_bridge.js?v=26.0"></script>
-  <script src="./neuralog_voice_engine.js?v=26.0"></script>
-  <script src="./neuralog_core3d.js?v=26.0"></script>
+  <script src="./config.js?v=27.0"></script>
+  <script src="./neuralog_device_bridge.js?v=27.0"></script>
+  <script src="./neuralog_voice_engine.js?v=27.0"></script>
+  <script src="./neuralog_core3d.js?v=27.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -1452,16 +1522,20 @@
           box.appendChild(p);
         };
 
-        // MODE 1: Native Android APK (v26.0)
+        // MODE 1: Native Android APK (v27.0 APEX)
         if (window.NeuralogAndroid?.isNativeApp?.()) {
-          $('p360Title').textContent = '⚡ NEURALOG v26.0 OMNIPOTENCE';
+          $('p360Title').textContent = '⚡ NEURALOG v27.0 APEX';
           let tel = {};
           try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
-          $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '26.0'} · Contatti: ${tel.contactsGranted ? 'ON' : 'OFF'} · Regole: ${tel.triggersCount ?? 0} · Voce: ${tel.ttsReady ? 'ON' : 'OFF'}`;
+          $('p360Status').textContent = `${tel.model || 'Android'} · APK ${tel.version || '27.0'} · Contatti: ${tel.contactsGranted ? 'ON' : 'OFF'} · Anti-Kill: ${tel.keepAliveRunning ? 'ON' : 'OFF'} · Regole: ${tel.triggersCount ?? 0}`;
+          addActionBtn(tel.keepAliveRunning ? '🛡️ Anti-Kill H24 ON' : '🛡️ Attiva Anti-Kill H24', () => {
+            window.NeuralogAndroid.setKeepAliveService?.(!tel.keepAliveRunning);
+            setTimeout(refresh360Panel, 350);
+          }, Boolean(tel.keepAliveRunning));
+          addActionBtn('🔋 Escludi Batteria', () => window.NeuralogAndroid.openBatteryOptimizationSettings?.());
           addActionBtn('🤖 Agente Schermo', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); $('cmdInput').value = 'esegui sul telefono '; $('cmdInput').focus(); });
-          addActionBtn('⚡ Regole Auto', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); sendQuery('mostra le mie regole', false); });
           addActionBtn('💬 Scrivi su WhatsApp', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); sendQuery('scrivimi un messaggio su whatsapp', false); });
-          addActionBtn('📄 Crea PDF/Word', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); $('cmdInput').value = 'crea un pdf su '; $('cmdInput').focus(); });
+          addActionBtn('📄 Crea PDF/Word', () => switch360Tab('docs'));
           addActionBtn('📬 Leggi WA / Gmail', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); sendQuery('chi mi ha scritto', false); });
           addActionBtn('🎙 Assistente Predefinito', () => window.NeuralogAndroid.openPermissionSettings('assistant'));
           addActionBtn(tel.accessibilityEnabled ? '✅ Accessibilità 360°' : '🤖 Accessibilità 360°', () => window.NeuralogAndroid.openPermissionSettings('accessibility'), Boolean(tel.accessibilityEnabled));
@@ -1527,7 +1601,128 @@
         });
       }
 
+      function switch360Tab(tab) {
+        const map = { main: ['tab360Main', 'pane360Main'], rules: ['tab360Rules', 'pane360Rules'], docs: ['tab360Docs', 'pane360Docs'] };
+        for (const [k, [tid, pid]] of Object.entries(map)) {
+          $(tid)?.classList.toggle('active', k === tab);
+          $(pid)?.classList.toggle('hidden', k !== tab);
+        }
+        if (tab === 'rules') render360Rules();
+        if (tab === 'docs') render360Docs();
+      }
+
+      function render360Rules() {
+        const box = $('p360RulesList');
+        const st = $('p360RulesStatus');
+        box.innerHTML = '';
+        if (!window.NeuralogAndroid?.listTriggers) {
+          st.textContent = 'Le regole hardware di background sono attive nell\'APK Android v27.0.';
+          $('p360RuleForm')?.classList.add('hidden');
+          return;
+        }
+        $('p360RuleForm')?.classList.remove('hidden');
+        let data = { triggers: [] };
+        try { data = JSON.parse(window.NeuralogAndroid.listTriggers() || '{}'); } catch {}
+        const list = data.triggers || [];
+        st.textContent = `Regole salvate sul telefono: ${list.length}`;
+        if (!list.length) {
+          box.innerHTML = '<div class="p360-meta">Nessuna regola ancora creata. Usa il modulo qui sotto!</div>';
+          return;
+        }
+        for (const r of list) {
+          const row = document.createElement('div');
+          row.className = 'p360-row';
+          const info = document.createElement('div');
+          info.className = 'row-info';
+          info.textContent = `${r.enabled ? '🟢' : '⚪'} ${r.name} (hit: ${r.hits || 0})`;
+          const tBtn = document.createElement('button');
+          tBtn.type = 'button'; tBtn.className = 'p360-mini';
+          tBtn.textContent = r.enabled ? 'OFF' : 'ON';
+          tBtn.addEventListener('click', () => { window.NeuralogAndroid.toggleTrigger?.(r.id, !r.enabled); render360Rules(); });
+          const dBtn = document.createElement('button');
+          dBtn.type = 'button'; dBtn.className = 'p360-mini';
+          dBtn.textContent = '🗑';
+          dBtn.addEventListener('click', () => { window.NeuralogAndroid.deleteTrigger?.(r.id); render360Rules(); });
+          row.append(info, tBtn, dBtn);
+          box.appendChild(row);
+        }
+      }
+
+      async function render360Docs() {
+        const box = $('p360DocsList');
+        const st = $('p360DocsStatus');
+        box.innerHTML = '<div class="p360-meta">Caricamento documenti dal PC…</div>';
+        try {
+          const r = IS_LOCAL ? await fetch('/api/factory/list') : await apiFetch('/api/factory/list');
+          const d = await r.json().catch(() => ({}));
+          const docs = d?.docs || [];
+          st.textContent = `Documenti disponibili: ${docs.length}`;
+          box.innerHTML = '';
+          if (!docs.length) {
+            box.innerHTML = '<div class="p360-meta">Nessun documento generato. Crea il primo PDF/Word/Excel qui sotto!</div>';
+            return;
+          }
+          for (const doc of docs) {
+            const row = document.createElement('div');
+            row.className = 'p360-row';
+            const info = document.createElement('div');
+            info.className = 'row-info';
+            info.textContent = `[${(doc.format || '').toUpperCase()}] ${doc.filename} (${Math.max(1, Math.round((doc.sizeBytes || 0) / 1024))} KB)`;
+            const a = document.createElement('a');
+            a.className = 'p360-mini';
+            a.textContent = '⬇ Apri';
+            a.href = doc.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            row.append(info, a);
+            box.appendChild(row);
+          }
+        } catch {
+          box.innerHTML = '<div class="p360-meta">Archivio documenti non raggiungibile al momento.</div>';
+        }
+      }
+
+      $('tab360Main')?.addEventListener('click', () => switch360Tab('main'));
+      $('tab360Rules')?.addEventListener('click', () => switch360Tab('rules'));
+      $('tab360Docs')?.addEventListener('click', () => switch360Tab('docs'));
+      $('rfAddBtn')?.addEventListener('click', () => {
+        if (!window.NeuralogAndroid?.addTrigger) return;
+        const ev = $('rfEvent').value;
+        const kw = $('rfKeyword').value.trim();
+        const act = $('rfAction').value;
+        const val = $('rfValue').value.trim();
+        window.NeuralogAndroid.addTrigger(JSON.stringify({
+          name: `${ev}${kw ? ' "' + kw + '"' : ''} -> ${act}`,
+          event: ev,
+          appFilter: ev === 'notification_match' ? 'whatsapp' : '',
+          keyword: kw,
+          action: act,
+          value: val,
+        }));
+        $('rfKeyword').value = '';
+        $('rfValue').value = '';
+        render360Rules();
+      });
+      $('dfGenBtn')?.addEventListener('click', async () => {
+        const format = $('dfFormat').value;
+        const topic = $('dfTopic').value.trim();
+        if (!topic) return;
+        $('dfGenBtn').textContent = 'Generazione…';
+        try {
+          const payload = { format, topic };
+          const r = IS_LOCAL
+            ? await fetch('/api/factory/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+            : await apiFetch('/api/factory/generate', { method: 'POST', body: JSON.stringify(payload) });
+          await r.json().catch(() => ({}));
+          $('dfTopic').value = '';
+        } finally {
+          $('dfGenBtn').textContent = '+ Genera Documento Reale';
+          render360Docs();
+        }
+      });
+
       $('btn360')?.addEventListener('click', () => {
+        switch360Tab('main');
         refresh360Panel();
         $('panel360')?.classList.remove('hidden');
       });
