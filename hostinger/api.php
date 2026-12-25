@@ -930,6 +930,38 @@ if ($route === 'tts' && $method === 'POST') {
     send_json($out, $out['ok'] ? 200 : 503);
 }
 
+if ($route === 'vision' && $method === 'POST') {
+    global $SECRETS;
+    $b = read_json_body();
+    $imgB64 = trim((string)($b['imageBase64'] ?? ''));
+    if ($imgB64 === '') send_json(['ok' => false, 'error' => 'imageBase64 richiesto'], 400);
+    if (strlen($imgB64) > 6 * 1024 * 1024) send_json(['ok' => false, 'error' => 'Immagine troppo grande'], 413);
+    $mime = trim((string)($b['mimeType'] ?? 'image/jpeg')) ?: 'image/jpeg';
+    $prompt = mb_substr(trim((string)($b['prompt'] ?? 'Cosa vedi?')), 0, 400, 'UTF-8');
+    $gemKeys = array_values(array_filter($SECRETS['gemini'] ?? [], fn($k) => is_string($k) && $k !== ''));
+    if (empty($gemKeys)) send_json(['ok' => false, 'error' => 'no_gemini_keys'], 503);
+    foreach (array_slice($gemKeys, 0, 2) as $gk) {
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' . rawurlencode($gk);
+        $res = http_post_json($url, [
+            'contents' => [[
+                'parts' => [
+                    ['text' => "Sei NEURALOG, assistente visiva di Mirco. Descrivi in italiano naturale, diretto e conciso (2-4 frasi, senza markdown) cosa vedi nell'immagine e rispondi alla richiesta: {$prompt}"],
+                    ['inlineData' => ['mimeType' => $mime, 'data' => $imgB64]],
+                ],
+            ]],
+            'generationConfig' => ['temperature' => 0.35, 'maxOutputTokens' => 360],
+        ], [], 20);
+        if ($res['status'] === 200) {
+            $j = json_decode($res['body'], true);
+            $txt = trim((string)($j['candidates'][0]['content']['parts'][0]['text'] ?? ''));
+            if ($txt !== '') {
+                send_json(['ok' => true, 'reply' => $txt, 'model' => 'gemini:2.5-flash-vision']);
+            }
+        }
+    }
+    send_json(['ok' => false, 'error' => 'vision_unavailable'], 502);
+}
+
 if ($route === 'stt' && $method === 'POST') {
     $b = read_json_body();
     $b64 = trim((string)($b['audioBase64'] ?? ''));

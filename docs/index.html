@@ -85,23 +85,23 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
     }
     #coreCanvas {
-      width: clamp(220px, 42dvh, 330px);
-      height: clamp(220px, 42dvh, 330px);
+      width: clamp(250px, 47dvh, 390px);
+      height: clamp(250px, 47dvh, 390px);
       display: block; cursor: pointer; touch-action: none;
       transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     }
     body.chat-open #coreCanvas {
-      width: clamp(138px, 21dvh, 185px);
-      height: clamp(138px, 21dvh, 185px);
+      width: clamp(155px, 23dvh, 215px);
+      height: clamp(155px, 23dvh, 215px);
     }
     @media (max-width: 600px) {
       #coreCanvas {
-        width: clamp(200px, 37dvh, 270px);
-        height: clamp(200px, 37dvh, 270px);
+        width: clamp(235px, 42dvh, 320px);
+        height: clamp(235px, 42dvh, 320px);
       }
       body.chat-open #coreCanvas {
-        width: clamp(118px, 18dvh, 150px);
-        height: clamp(118px, 18dvh, 150px);
+        width: clamp(132px, 20dvh, 172px);
+        height: clamp(132px, 20dvh, 172px);
       }
     }
 
@@ -390,8 +390,8 @@
 
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
-  <script src="./neuralog_voice_engine.js?v=27.0"></script>
-  <script src="./neuralog_core3d.js?v=27.0"></script>
+  <script src="./neuralog_voice_engine.js?v=32.0"></script>
+  <script src="./neuralog_core3d.js?v=32.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -673,6 +673,7 @@
         isSpeaking = false;
         clearInterval(speakingSimTimer);
         window.NeuralogVoice?.stopAudio?.();
+        core?.setLipSync?.(0, 0, 0);
         try { window.NeuralogAndroid?.stopSpeak?.(); } catch {}
         if (currentAudioEl) {
           try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch {}
@@ -709,13 +710,14 @@
             const maxMs = Math.min(18000, Math.max(4500, String(item.text || '').length * 95));
             await new Promise((resolve) => {
               let settled = false;
-              const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; resolve(); };
+              const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; core?.setLipSync?.(0, 0, 0); resolve(); };
               const wd = setTimeout(done, maxMs);
               if (td?.ok && td.audioUrl) {
                 if (window.NeuralogVoice?.playAudioSrc) {
                   currentAudioEl = window.NeuralogVoice.playAudioSrc(td.audioUrl, {
                     onEnd: done,
                     onError: () => { currentAudioEl = null; speakBrowserFemale(item.text, done); },
+                    onLipSync: ({ open, width, energy }) => { core?.setLipSync?.(open, width, energy); core?.setAudioLevel?.(energy); },
                   });
                 } else {
                   const audio = new Audio(td.audioUrl);
@@ -749,10 +751,17 @@
 
       function startSpeakingPulse() {
         clearInterval(speakingSimTimer);
+        const t0 = performance.now();
         speakingSimTimer = setInterval(() => {
-          if (!isSpeaking) return clearInterval(speakingSimTimer);
-          core?.setAudioLevel(0.28 + Math.random() * 0.56);
-        }, 90);
+          if (!isSpeaking) {
+            core?.setLipSync?.(0, 0, 0);
+            return clearInterval(speakingSimTimer);
+          }
+          const s = (performance.now() - t0) / 1000;
+          const lvl = 0.24 + Math.abs(Math.sin(s * 6.8)) * 0.56 * (0.65 + 0.35 * Math.sin(s * 2.1));
+          core?.setAudioLevel(lvl);
+          core?.setLipSync?.(Math.min(0.95, lvl * 1.05), Math.sin(s * 3.9) * 0.45, lvl);
+        }, 70);
       }
 
       function speakReply(text, audioUrl, audioBase64, audioMime) {
@@ -780,6 +789,7 @@
               isSpeaking = false;
               currentAudioEl = null;
               clearInterval(speakingSimTimer);
+              core?.setLipSync?.(0, 0, 0);
               restoreIdleOrListeningStatus();
             }
             resolve();
@@ -791,6 +801,7 @@
               currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
                 onEnd: finish,
                 onError: () => { currentAudioEl = null; speakBrowserFemale(clean, finish); },
+                onLipSync: ({ open, width, energy }) => { core?.setLipSync?.(open, width, energy); core?.setAudioLevel?.(energy); },
               });
             } else {
               const audio = new Audio(src);
@@ -994,6 +1005,22 @@
         if (mb) { mb.innerHTML = ''; mb.classList.add('hidden'); }
 
         try {
+          // v32.0 LIVE CAMERA VISION: when eyes are active and user asks what NEURALOG sees
+          if (window.NeuralogVoice?.isVisionActive?.() && /(cosa\s+vedi|cosa\s+c['’]?[èe]\s+qui|cosa\s+ho\s+in\s+mano|guarda(?:mi)?|chi\s+vedi|descrivi.*vedi|leggi\s+questo|vedi\s+qualcosa)/i.test(msg)) {
+            const snap = window.NeuralogVoice.captureVisionSnapshot?.(640, 0.72);
+            if (snap?.base64) {
+              const vRes = await apiFetch('/api/vision', {
+                method: 'POST',
+                body: JSON.stringify({ imageBase64: snap.base64, mimeType: snap.mimeType || 'image/jpeg', prompt: msg }),
+              });
+              const vd = await vRes.json().catch(() => ({}));
+              const vReply = vd?.reply || 'Non riesco a vedere chiaramente in questo momento.';
+              $('replyText').textContent = vReply;
+              if (!chatMuted) await speakReply(vReply, null, null, null);
+              return;
+            }
+          }
+
           // v17.0 OMNI-DEVICE: Instant (<50ms) on-device actions (timer, call, WhatsApp, GPS, Camera Vision, status...)
           if (window.NeuralogDevice?.tryInstantClientCommand) {
             const devRes = await window.NeuralogDevice.tryInstantClientCommand(msg, {
@@ -1783,26 +1810,30 @@
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
       $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));
 
-      // v21.0 TITAN: Live Camera / Screen Vision Toggle (👁)
+      // v32.0 Standalone Camera Vision + Real-Time Eye Gaze Tracking (👁)
       $('btnVision')?.addEventListener('click', async () => {
         window.NeuralogVoice?.prepareGesture?.();
         if (window.NeuralogVoice?.isVisionActive?.()) {
           window.NeuralogVoice.stopLiveVision();
+          core?.setVisionActive?.(false);
           $('btnVision').classList.remove('vision-on');
-          if (voiceH24Active) setStatus('● LIVE FULL-DUPLEX · TI ASCOLTO', 'listening');
+          if (voiceH24Active) setStatus('● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
+          else setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
           return;
         }
-        if (!window.NeuralogVoice?.isLiveActive?.()) {
-          await startVoiceH24(true);
-        }
         const vr = await window.NeuralogVoice?.startLiveVision?.({
-          mode: 'auto',
+          mode: 'camera',
           videoEl: $('visionPip'),
-          onState: (on) => $('btnVision')?.classList.toggle('vision-on', Boolean(on)),
+          onState: (on) => {
+            $('btnVision')?.classList.toggle('vision-on', Boolean(on));
+            core?.setVisionActive?.(Boolean(on));
+          },
+          onGaze: (nx, ny) => core?.setGazeTarget?.(nx, ny),
         });
         if (vr?.ok) {
+          core?.setVisionActive?.(true);
           $('btnVision').classList.add('vision-on');
-          setStatus(`👁 LIVE VISION · ${vr.mode === 'screen' ? 'SCHERMO' : 'CAMERA'}`, 'osint');
+          setStatus('👁 OCCHI ATTIVI · TI GUARDO', 'listening');
         } else {
           setStatus(`⚠ VISIONE NON DISPONIBILE (${vr?.error || 'err'})`, 'idle');
         }

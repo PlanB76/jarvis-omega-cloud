@@ -598,30 +598,50 @@
 
   let visionStream = null;
   let visionTimer = null;
+  let visionGazeTimer = null;
   let visionVideoEl = null;
 
-  async function startLiveVision({ mode = 'auto', videoEl = null, onState = null } = {}) {
-    if (visionStream) return { ok: true, alreadyActive: true };
-    if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN) {
-      return { ok: false, error: 'live_not_active' };
-    }
+  function captureVisionSnapshot(maxW = 640, quality = 0.72) {
+    if (!visionStream || !visionVideoEl) return null;
+    const vw = visionVideoEl.videoWidth || 0;
+    const vh = visionVideoEl.videoHeight || 0;
+    if (!vw || !vh) return null;
+    const scale = Math.min(1, maxW / vw);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(160, Math.round(vw * scale));
+    canvas.height = Math.max(120, Math.round(vh * scale));
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(visionVideoEl, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const comma = dataUrl.indexOf(',');
+      if (comma > 0) return { mimeType: 'image/jpeg', base64: dataUrl.slice(comma + 1) };
+    } catch {}
+    return null;
+  }
+
+  async function startLiveVision({ mode = 'camera', videoEl = null, onState = null, onGaze = null } = {}) {
+    if (visionStream) return { ok: true, alreadyActive: true, mode: 'camera' };
     try {
       let stream = null;
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-      const wantScreen = mode === 'screen' || (mode === 'auto' && !isMobile && Boolean(navigator.mediaDevices?.getDisplayMedia));
+      const wantScreen = mode === 'screen';
       if (wantScreen && navigator.mediaDevices?.getDisplayMedia) {
         try {
           stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5, width: { ideal: 960 } }, audio: false });
         } catch {
-          // User canceled screen share or unsupported -> fallback camera if auto
-          if (mode === 'screen') return { ok: false, error: 'screen_canceled' };
+          return { ok: false, error: 'screen_canceled' };
         }
       }
       if (!stream && navigator.mediaDevices?.getUserMedia) {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: isMobile ? 480 : 640 }, height: { ideal: isMobile ? 360 : 480 } },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
       }
       if (!stream) return { ok: false, error: 'no_video_source' };
 
@@ -638,31 +658,57 @@
         vTrack.onended = () => { stopLiveVision(); onState?.(false); };
       }
 
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      const maxW = wantScreen ? 960 : 640;
+      if (typeof onGaze === 'function' && !wantScreen) {
+        const gCanvas = document.createElement('canvas');
+        gCanvas.width = 32;
+        gCanvas.height = 24;
+        const gCtx = gCanvas.getContext('2d', { willReadFrequently: true });
+        let prevLuma = null;
+        visionGazeTimer = setInterval(() => {
+          if (!visionStream || !visionVideoEl || visionVideoEl.readyState < 2) return;
+          try {
+            gCtx.drawImage(visionVideoEl, 0, 0, 32, 24);
+            const data = gCtx.getImageData(0, 0, 32, 24).data;
+            let sumW = 0, sumX = 0, sumY = 0;
+            const curLuma = new Float32Array(32 * 24);
+            for (let y = 0; y < 24; y++) {
+              for (let x = 0; x < 32; x++) {
+                const idx = y * 32 + x;
+                const p = idx * 4;
+                const lum = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+                curLuma[idx] = lum;
+                if (prevLuma) {
+                  const diff = Math.abs(lum - prevLuma[idx]);
+                  if (diff > 11) {
+                    sumW += diff;
+                    sumX += (31 - x) * diff;
+                    sumY += y * diff;
+                  }
+                }
+              }
+            }
+            prevLuma = curLuma;
+            if (sumW > 220) {
+              const nx = ((sumX / sumW) / 31) * 2 - 1;
+              const ny = ((sumY / sumW) / 23) * 2 - 1;
+              onGaze(Math.max(-1, Math.min(1, nx * 1.25)), Math.max(-1, Math.min(1, ny * 1.15)));
+            }
+          } catch {}
+        }, 90);
+      }
 
-      visionTimer = setInterval(() => {
-        if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN || !visionVideoEl) return;
-        const vw = visionVideoEl.videoWidth || 0;
-        const vh = visionVideoEl.videoHeight || 0;
-        if (!vw || !vh) return;
-        const scale = Math.min(1, maxW / vw);
-        canvas.width = Math.max(160, Math.round(vw * scale));
-        canvas.height = Math.max(120, Math.round(vh * scale));
-        try {
-          ctx.drawImage(visionVideoEl, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
-          const comma = dataUrl.indexOf(',');
-          if (comma > 0) {
-            liveWs.send(JSON.stringify({
-              realtimeInput: {
-                video: { mimeType: 'image/jpeg', data: dataUrl.slice(comma + 1) },
-              },
-            }));
+      if (liveActive && liveWs && liveWs.readyState === WebSocket.OPEN) {
+        const maxW = wantScreen ? 960 : 640;
+        visionTimer = setInterval(() => {
+          if (!liveActive || !liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+          const snap = captureVisionSnapshot(maxW, 0.68);
+          if (snap) {
+            try {
+              liveWs.send(JSON.stringify({ realtimeInput: { video: { mimeType: snap.mimeType, data: snap.base64 } } }));
+            } catch {}
           }
-        } catch {}
-      }, 1000);
+        }, 1000);
+      }
 
       onState?.(true);
       return { ok: true, mode: wantScreen ? 'screen' : 'camera' };
@@ -674,6 +720,7 @@
 
   function stopLiveVision() {
     if (visionTimer) { clearInterval(visionTimer); visionTimer = null; }
+    if (visionGazeTimer) { clearInterval(visionGazeTimer); visionGazeTimer = null; }
     if (visionStream) {
       visionStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
       visionStream = null;
@@ -963,22 +1010,127 @@
     stopVadListening();
   }
 
-  function playAudioSrc(src, { onEnd, onError } = {}) {
+  let lipRafId = 0;
+  let lipBufferSource = null;
+
+  function stopLipAnalysis() {
+    if (lipRafId) { cancelAnimationFrame(lipRafId); lipRafId = 0; }
+    if (lipBufferSource) {
+      try { lipBufferSource.onended = null; lipBufferSource.stop(); } catch {}
+      try { lipBufferSource.disconnect(); } catch {}
+      lipBufferSource = null;
+    }
+  }
+
+  function playAudioSrc(src, { onEnd, onError, onLipSync } = {}) {
     prepareGesture();
+    stopLipAnalysis();
+
+    const canDecode = typeof onLipSync === 'function' && sharedAudioCtx && sharedAudioCtx.state !== 'closed'
+      && (String(src || '').startsWith('data:audio/') || String(src || '').startsWith('/'));
+    if (canDecode) {
+      let stopped = false;
+      const ctrl = {
+        pause() {
+          stopped = true;
+          stopLipAnalysis();
+          try { onLipSync({ open: 0, width: 0, energy: 0 }); } catch {}
+        },
+        currentTime: 0,
+      };
+      (async () => {
+        try {
+          if (sharedAudioCtx.state === 'suspended') await sharedAudioCtx.resume().catch(() => {});
+          const resp = await fetch(src);
+          const ab = await resp.arrayBuffer();
+          const decoded = await sharedAudioCtx.decodeAudioData(ab.slice(0));
+          if (stopped) return;
+          const bs = sharedAudioCtx.createBufferSource();
+          const an = sharedAudioCtx.createAnalyser();
+          an.fftSize = 256;
+          an.smoothingTimeConstant = 0.52;
+          bs.buffer = decoded;
+          bs.connect(an);
+          an.connect(sharedAudioCtx.destination);
+          lipBufferSource = bs;
+          const freq = new Uint8Array(an.frequencyBinCount);
+          const timeData = new Uint8Array(an.fftSize);
+          const sr = sharedAudioCtx.sampleRate || 48000;
+          const binHz = sr / an.fftSize;
+          const tick = () => {
+            if (stopped || !lipBufferSource) return;
+            an.getByteFrequencyData(freq);
+            an.getByteTimeDomainData(timeData);
+            let sq = 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const v = (timeData[i] - 128) / 128;
+              sq += v * v;
+            }
+            const rms = Math.sqrt(sq / timeData.length);
+            const energy = Math.min(1, rms * 4.2);
+            let lo = 0, loN = 0, hi = 0, hiN = 0;
+            for (let i = 0; i < freq.length; i++) {
+              const hz = i * binHz;
+              if (hz >= 150 && hz <= 900) { lo += freq[i]; loN++; }
+              else if (hz > 1200 && hz <= 3600) { hi += freq[i]; hiN++; }
+            }
+            const loAvg = loN ? lo / (loN * 255) : 0;
+            const hiAvg = hiN ? hi / (hiN * 255) : 0;
+            const open = Math.min(1, Math.max(0, loAvg * 2.2 + energy * 0.55 - 0.08));
+            const width = Math.max(-0.6, Math.min(0.85, (hiAvg - loAvg * 0.72) * 2.6));
+            try { onLipSync({ open, width, energy }); } catch {}
+            lipRafId = requestAnimationFrame(tick);
+          };
+          bs.onended = () => {
+            if (stopped) return;
+            stopped = true;
+            stopLipAnalysis();
+            try { onLipSync({ open: 0, width: 0, energy: 0 }); } catch {}
+            if (typeof onEnd === 'function') onEnd();
+          };
+          bs.start(0);
+          lipRafId = requestAnimationFrame(tick);
+        } catch {
+          if (stopped) return;
+          playAudioFallbackEl(src, { onEnd, onError, onLipSync });
+        }
+      })();
+      return ctrl;
+    }
+
+    return playAudioFallbackEl(src, { onEnd, onError, onLipSync });
+  }
+
+  function playAudioFallbackEl(src, { onEnd, onError, onLipSync } = {}) {
     const audio = masterAudio || new Audio();
     masterAudio = audio;
     audio.muted = false;
-    audio.onended = () => { if (typeof onEnd === 'function') onEnd(); };
-    audio.onerror = () => { if (typeof onError === 'function') onError(); };
+    let fbTimer = 0;
+    const stopFb = () => {
+      if (fbTimer) { clearInterval(fbTimer); fbTimer = 0; }
+      try { onLipSync?.({ open: 0, width: 0, energy: 0 }); } catch {}
+    };
+    audio.onended = () => { stopFb(); if (typeof onEnd === 'function') onEnd(); };
+    audio.onerror = () => { stopFb(); if (typeof onError === 'function') onError(); };
     audio.src = src;
     try { audio.currentTime = 0; } catch {}
+    if (typeof onLipSync === 'function') {
+      const t0 = performance.now();
+      fbTimer = setInterval(() => {
+        if (audio.paused || audio.ended) return;
+        const s = (performance.now() - t0) / 1000;
+        const open = Math.max(0.05, Math.min(0.95, 0.25 + 0.55 * Math.abs(Math.sin(s * 7.2)) * (0.65 + 0.35 * Math.sin(s * 2.1))));
+        onLipSync({ open, width: Math.sin(s * 4.1) * 0.45, energy: open * 0.9 });
+      }, 45);
+    }
     const p = audio.play();
-    if (p && typeof p.catch === 'function') p.catch(() => { if (typeof onError === 'function') onError(); });
+    if (p && typeof p.catch === 'function') p.catch(() => { stopFb(); if (typeof onError === 'function') onError(); });
     return audio;
   }
 
   function stopAudio() {
     clearLivePlaybackQueue();
+    stopLipAnalysis();
     if (masterAudio) {
       try {
         masterAudio.onended = null;
@@ -1010,6 +1162,7 @@
     isLiveActive: () => liveActive,
     startLiveVision,
     stopLiveVision,
+    captureVisionSnapshot,
     isVisionActive: () => Boolean(visionStream),
     sendLiveText,
     startVadListening,
