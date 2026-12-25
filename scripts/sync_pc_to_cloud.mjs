@@ -76,8 +76,8 @@ async function main() {
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
 
-  // 5. Upload 19 static Super PWA assets (incl. PNG icons) into shared KV
-  const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png'];
+  // 5. Upload 20 static Super PWA assets (incl. neuralog_device_bridge.js & PNG icons) into shared KV
+  const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png'];
   let uploadedAssets = 0;
   for (const f of files) {
     const ext = path.extname(f).toLowerCase();

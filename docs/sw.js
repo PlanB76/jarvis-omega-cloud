@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neuralog-v16-1';
+const CACHE_NAME = 'neuralog-v17-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const SHELL_ASSETS = [
   './ncm.html',
   './console.html',
   './neuralog_core3d.js',
+  './neuralog_device_bridge.js',
   './config.js',
   './manifest.json',
   './icon-192.png',

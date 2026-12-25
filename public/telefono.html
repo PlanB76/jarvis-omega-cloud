@@ -234,6 +234,7 @@
   </nav>
 
   <script src="./config.js"></script>
+  <script src="./neuralog_device_bridge.js"></script>
   <script src="./neuralog_core3d.js"></script>
   <script>
     (() => {
@@ -606,6 +607,43 @@
         $('sourcesRow').innerHTML = '';
 
         try {
+          // v17.0 OMNI-DEVICE: Instant (<50ms) on-device actions (timer, call, WhatsApp, GPS, Camera Vision, status...)
+          if (window.NeuralogDevice?.tryInstantClientCommand) {
+            const devRes = await window.NeuralogDevice.tryInstantClientCommand(msg, {
+              isLocal: IS_LOCAL,
+              apiFetch,
+              onSpeak: (alertTxt) => { if (!chatMuted) speakReply(alertTxt, null, null, null); },
+            });
+            if (devRes?.handled) {
+              $('replyText').textContent = devRes.reply;
+              const sRow = $('sourcesRow');
+              sRow.innerHTML = '';
+              for (const src of (devRes.sources || []).slice(0, 4)) {
+                if (!src?.url) continue;
+                const a = document.createElement('a');
+                a.className = 'src-pill';
+                a.href = src.url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = `${src.source || 'Device'} · ${String(src.title || '').slice(0, 42)}`;
+                sRow.appendChild(a);
+              }
+              if (!chatMuted) {
+                let aUrl = null;
+                if (IS_LOCAL) {
+                  try {
+                    const tr = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply }) });
+                    if (tr.ok) { const td = await tr.json(); if (td?.ok && td.audioUrl) aUrl = td.audioUrl; }
+                  } catch {}
+                }
+                await speakReply(devRes.reply, aUrl, null, null);
+              }
+              return;
+            }
+          }
+
+          const deviceCtx = window.NeuralogDevice?.getContext ? await window.NeuralogDevice.getContext().catch(() => null) : null;
+
           if (IS_LOCAL) {
             // v16.1 HYPER-SPEED: Direct Groq LPU SSE Token Streaming + Progressive Sentence-by-Sentence Voice!
             stopSpeaking();
@@ -619,6 +657,7 @@
                 engine: 'auto',
                 voiceOnly: fromVoice,
                 audio: false,
+                deviceCtx,
                 channel: fromVoice ? 'voice-h24' : 'pwa-chat',
               }),
             });
@@ -661,6 +700,7 @@
             if (d.persona && core?.setPersona) core.setPersona(d.persona);
             if (d.wordmark) $('wordmark').textContent = d.wordmark;
             if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
+            if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
             $('replyText').textContent = reply;
             const sRow = $('sourcesRow');
             sRow.innerHTML = '';
@@ -701,11 +741,13 @@
                 engine: 'auto',
                 voiceOnly: fromVoice,
                 audio: !chatMuted,
+                deviceCtx,
                 channel: fromVoice ? 'voice-h24' : 'pwa-chat',
               }),
             });
             const d = await res.json();
             const reply = d.reply || 'Nessuna risposta ricevuta.';
+            if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
 
             if (d.pcLinked) {
               $('connDot').classList.add('pc');
@@ -822,6 +864,7 @@
         $('btnVoice').classList.add('mic-on');
         $('btnVoice').textContent = '● IN ASCOLTO';
         setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
+        window.NeuralogDevice?.acquireWakeLock?.();
         await startMicMeter();
         startRecognitionOnce();
       }
@@ -833,6 +876,7 @@
           clearTimeout(restartTimer);
           stopSpeaking();
           stopMicMeter();
+          window.NeuralogDevice?.releaseWakeLock?.();
           if (recognition) { try { recognition.abort(); } catch {} recognition = null; }
           $('btnVoice').classList.remove('mic-on');
           $('btnVoice').textContent = '🎙 ASCOLTO';

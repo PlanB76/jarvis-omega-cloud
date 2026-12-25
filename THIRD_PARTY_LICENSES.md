@@ -4,7 +4,7 @@
 Source: https://github.com/AndreaBuzzatti/jarvis  
 Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `personale.js`, `personalizza/` templates & quick-notes UX concept.
 
-## 2. NEURALOG v16.0 APEX AUTONOMY — 48 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
+## 2. NEURALOG v17.0 OMNI-DEVICE — 56 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
 
 ### Wave 1 (v12.0 — 12 Repositories)
 | Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
@@ -69,6 +69,18 @@ Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `per
 | `mastra-ai/mastra` | GitHub | `Apache-2.0` (core) | https://github.com/mastra-ai/mastra | JS/TS native agent workflows & evaluation architecture |
 | `hexgrad/kokoro` | GitHub | `Apache-2.0` (weights) | https://github.com/hexgrad/kokoro | Ultra-fast 82M neural TTS architecture reference |
 | `activepieces/activepieces` | GitHub | `MIT` (core) | https://github.com/activepieces/activepieces | Event-driven webhook & AI automation routine triggers |
+
+### Wave 5 (v17.0 — 8 Repositories, Total 56/56 — Omni-Device / OS Control)
+| Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
+|---|---|---|---|---|
+| `microsoft/UFO` | GitHub | `MIT` | https://github.com/microsoft/UFO | Windows UI Automation OS Agent architecture |
+| `simular-ai/Agent-S` | GitHub | `Apache-2.0` | https://github.com/simular-ai/Agent-S | Cross-OS GUI & Accessibility desktop agent |
+| `droidrun/droidrun` | GitHub | `MIT` | https://github.com/droidrun/droidrun | Android & iOS mobile automation (Accessibility + Vision + MCP) |
+| `bytedance/UI-TARS-desktop` | GitHub | `Apache-2.0` | https://github.com/bytedance/UI-TARS-desktop | Native vision-language GUI computer/phone use agent |
+| `Genymobile/scrcpy` | GitHub | `Apache-2.0` | https://github.com/Genymobile/scrcpy | Android ADB screen & input control reference |
+| `trycua/cua` | GitHub | `MIT` | https://github.com/trycua/cua | Cross-platform computer-use MCP infrastructure |
+| `X-PLUG/MobileAgent` | GitHub | `MIT` | https://github.com/X-PLUG/MobileAgent | Multimodal smartphone GUI agent family |
+| `TencentQQGYLab/AppAgent` | GitHub | `MIT` | https://github.com/TencentQQGYLab/AppAgent | Multimodal smartphone app operator agent |
 
 ## Clean-Room Strategy Inspirations (ZERO code copied from non-permissive/AGPL repos)
 - Spencer Ryan — *"building jarvis in your pocket"* (`https://youtube.com/shorts/kC4Ojx1rPSw`): M5Stack ESP32-S3 triple transport redundancy & complexity routing.
