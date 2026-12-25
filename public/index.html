@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#00e5ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
+  <title>JARVIS OMEGA Cloud v6.0 — 24/7 Multi-Cloud HUD</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="hud-bg-grid"></div>
+  <div class="hud-scanline"></div>
+
+  <!-- PIN SECURITY GATE -->
+  <div id="pinGate" class="pin-overlay">
+    <form id="pinForm" class="pin-card" autocomplete="off">
+      <img src="./icon-jarvis.svg" alt="JARVIS" class="pin-logo" />
+      <h2>J.A.R.V.I.S. OMEGA CLOUD</h2>
+      <p>Accesso protetto 24/7. Inserisci il tuo PIN a 6 cifre (lo stesso del tuo PC locale) per sbloccare l'HUD multi-cloud.</p>
+      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required />
+      <label class="pin-remember">
+        <input id="pinRemember" type="checkbox" checked />
+        <span>Ricorda sessione su questo dispositivo (30 gg)</span>
+      </label>
+      <div id="pinError" class="pin-err"></div>
+      <button id="pinSubmit" class="pin-submit" type="submit">SBLOCCA HUD</button>
+      <div class="pin-nodes-hint" id="pinNodesHint">Failover attivo: CF-PRIMARY → CF-MIRROR</div>
+    </form>
+  </div>
+
+  <!-- HEADER -->
+  <header class="hud-header">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>J.A.R.V.I.S. <span>OMEGA CLOUD v6.0</span></h1>
+        <p class="subtitle">Multi-Cloud 24/7 · Failover Automatico · Streaming SSE · War Room · D1 Memory</p>
+      </div>
+    </div>
+
+    <div class="header-status">
+      <span id="activeNodeBadge" class="hotkey-pill node-pill-ok" title="Nodo API attivo">CF-PRIMARY</span>
+      <span id="roleBadge" class="hotkey-pill">OWNER</span>
+      <button id="btnCmdPalette" class="hotkey-pill" type="button" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘ K</button>
+      <button id="btnMute" class="hud-link-btn" type="button" title="Voce ON/OFF">🔊</button>
+      <span id="clockDisplay" class="clock">--:--:--</span>
+    </div>
+  </header>
+
+  <!-- MAIN 3-COLUMN HUD -->
+  <main class="hud-grid">
+    <!-- COLONNA SINISTRA -->
+    <section class="panel panel-left">
+      <div class="panel-title">
+        <span>TELEMETRIA &amp; 4 NODI</span>
+        <button id="btnRefreshNodes" class="chip-btn" type="button">↻</button>
+      </div>
+
+      <div class="weather-box">
+        <div>
+          <div class="weather-temp" id="weatherTemp">--°C</div>
+          <div class="weather-desc" id="weatherDesc">Caricamento...</div>
+        </div>
+        <div class="weather-city-wrap">
+          <span id="weatherCity" class="weather-city">Milano</span>
+          <span id="weatherWind" class="weather-wind">Vento -- km/h</span>
+        </div>
+      </div>
+
+      <div class="panel-subtitle">CLUSTER ANTI-CAZZATE</div>
+      <ul class="service-list" id="nodesStatusList">
+        <li><span>Cloudflare Primary</span><span class="svc-pill" id="pill-cf-primary">...</span></li>
+        <li><span>Cloudflare Mirror</span><span class="svc-pill" id="pill-cf-mirror">...</span></li>
+        <li><span>Hostinger Hub</span><span class="svc-pill" id="pill-hostinger">...</span></li>
+        <li><span>GitHub Pages</span><span class="svc-pill" id="pill-gh-pages">...</span></li>
+      </ul>
+
+      <div class="panel-subtitle">IDENTITÀ &amp; PREFERENZE</div>
+      <div class="settings-grid">
+        <label>
+          <span>Personalità</span>
+          <select id="selPersonality">
+            <option value="ironic">Ironico (Iron Man)</option>
+            <option value="executive">Esecutivo (P0/P1)</option>
+            <option value="strategic">Strategico</option>
+          </select>
+        </label>
+        <label>
+          <span>Città meteo</span>
+          <input id="inpCity" type="text" placeholder="Milano" />
+        </label>
+        <button id="btnSaveSettings" class="chip-btn full-col" type="button">Salva Preferenze Cloud</button>
+      </div>
+
+      <div class="panel-subtitle">STATO MEMORIA CLOUD</div>
+      <ul class="service-list">
+        <li><span>Fatti Persona</span><span class="svc-pill ok" id="statFacts">0</span></li>
+        <li><span>Neuroni Sincronizzati</span><span class="svc-pill ok" id="statNeurons">0</span></li>
+        <li><span>Agenda Cloud</span><span class="svc-pill ok" id="statAgenda">0</span></li>
+        <li><span>Lead CRM</span><span class="svc-pill ok" id="statLeads">0</span></li>
+      </ul>
+
+      <button id="btnLogout" class="chip-btn danger-chip full-w" type="button">🔒 Blocca Sessione (Logout)</button>
+    </section>
+
+    <!-- COLONNA CENTRALE -->
+    <section class="panel panel-center" id="centerSection">
+      <div class="reactor-wrap">
+        <canvas id="reactorCanvas" width="220" height="220"></canvas>
+        <div class="reactor-state">
+          <div id="stateLabel" class="state-label">ONLINE</div>
+          <div id="modelLabel" class="model-label">Workers AI · Llama 3.3 70B</div>
+        </div>
+      </div>
+
+      <div class="engine-bar">
+        <span class="eng-label">MOTORE AI</span>
+        <select id="selEngine" class="engine-select">
+          <option value="auto">Auto · Llama 3.3 70B Fast</option>
+          <option value="coder">Coder · Qwen 2.5 Coder 32B</option>
+          <option value="fast">Turbo · Llama 3.1 8B Fast</option>
+        </select>
+      </div>
+
+      <div class="quick-triggers">
+        <button id="btnMic" class="trigger-btn" type="button">🎤 Voce IT</button>
+        <button id="btnBriefing" class="trigger-btn" type="button">☀️ Briefing</button>
+        <button id="btnQuickWarRoom" class="trigger-btn" type="button">⚔ War Room</button>
+        <button id="btnQuickIntel" class="trigger-btn" type="button">🌐 Web Intel</button>
+      </div>
+
+      <div id="chatLog" class="chat-log"></div>
+
+      <form id="chatForm" class="chat-input-bar">
+        <input id="chatInput" type="text" placeholder="Parla o scrivi a JARVIS OMEGA Cloud..." autocomplete="off" />
+        <button class="send-btn" type="submit">INVIA</button>
+      </form>
+    </section>
+
+    <!-- COLONNA DESTRA -->
+    <section class="panel panel-right" id="rightSection">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="omega" type="button">OMEGA</button>
+        <button class="tab-btn" data-tab="memory" type="button">MEMORY</button>
+        <button class="tab-btn" data-tab="agenda" type="button">AGENDA</button>
+        <button class="tab-btn" data-tab="business" type="button">BUSINESS</button>
+        <button class="tab-btn" data-tab="nodes" type="button">NODI</button>
+      </div>
+
+      <!-- TAB OMEGA -->
+      <div class="tab-pane active" id="tab-omega">
+        <div class="panel-subtitle">⚔ WAR ROOM (3 AGENTI + SINTESI)</div>
+        <div class="inline-form">
+          <input id="wrTopic" type="text" placeholder="Es: Strategia lancio libro su KDP e Funnel..." />
+          <button id="btnRunWarRoom" class="chip-btn" type="button">Avvia</button>
+        </div>
+        <div id="wrOutput" class="scroll-box" style="max-height:175px"></div>
+
+        <div class="panel-subtitle">🌐 WEB INTEL LIVE (NEWS IT + WIKIPEDIA)</div>
+        <div class="inline-form">
+          <input id="intelQuery" type="text" placeholder="Cerca notizie o argomenti..." />
+          <button id="btnRunIntel" class="chip-btn" type="button">Cerca</button>
+        </div>
+        <div id="intelOutput" class="scroll-box" style="max-height:160px"></div>
+
+        <div class="panel-subtitle">🔗 LETTORE URL (SSRF-SHIELD)</div>
+        <div class="inline-form">
+          <input id="urlInput" type="url" placeholder="https://esempio.it/articolo" />
+          <button id="btnReadUrl" class="chip-btn" type="button">Riassumi</button>
+        </div>
+        <div id="urlOutput" class="info-note hidden"></div>
+      </div>
+
+      <!-- TAB MEMORY -->
+      <div class="tab-pane" id="tab-memory">
+        <div class="brain-stats">
+          <span>Neuroni D1: <strong id="brainNeuronsCount">0</strong></span>
+          <span>Fatti Persona: <strong id="brainFactsCount">0</strong></span>
+        </div>
+        <div class="graph-container">
+          <canvas id="brainCanvas" width="380" height="195"></canvas>
+          <div id="nodeTooltip" class="node-tooltip hidden"></div>
+        </div>
+        <form id="factForm" class="inline-form">
+          <input id="factKey" type="text" placeholder="Chiave (es. focus)" style="max-width:110px" required />
+          <input id="factVal" type="text" placeholder="Fatto da ricordare..." required />
+          <button class="chip-btn" type="submit">+</button>
+        </form>
+        <div id="factsList" class="scroll-box"></div>
+      </div>
+
+      <!-- TAB AGENDA -->
+      <div class="tab-pane" id="tab-agenda">
+        <div class="panel-subtitle">📅 AGENDA CLOUD 24/7</div>
+        <form id="agendaForm" class="settings-grid">
+          <input id="agTitle" class="full-col" type="text" placeholder="Titolo appuntamento..." required />
+          <input id="agDate" type="date" required />
+          <input id="agTime" type="time" value="09:00" />
+          <button class="chip-btn full-col" type="submit">+ Aggiungi Evento</button>
+        </form>
+        <div id="agendaList" class="scroll-box" style="max-height:290px"></div>
+      </div>
+
+      <!-- TAB BUSINESS -->
+      <div class="tab-pane" id="tab-business">
+        <div class="kpi-grid">
+          <div class="kpi-card"><strong id="kpiRevenue">€0</strong><span>Revenue Cloud</span></div>
+          <div class="kpi-card"><strong id="kpiPipeline">€0</strong><span>Pipeline Lead</span></div>
+        </div>
+        <div class="panel-subtitle">💼 CRM LEADS</div>
+        <form id="leadForm" class="settings-grid">
+          <input id="leadName" type="text" placeholder="Nome / Azienda" required />
+          <input id="leadValue" type="number" min="0" step="50" placeholder="Valore €" />
+          <input id="leadProject" class="full-col" type="text" placeholder="Progetto (es. SICURISSIMO81+, KDP, Neuralog)" />
+          <button class="chip-btn full-col" type="submit">+ Nuovo Lead</button>
+        </form>
+        <div id="leadsList" class="scroll-box" style="max-height:145px"></div>
+
+        <div class="panel-subtitle">💶 REGISTRA ENTRATA</div>
+        <form id="revForm" class="inline-form">
+          <input id="revProject" type="text" placeholder="Progetto" required />
+          <input id="revAmount" type="number" step="0.01" placeholder="€" style="max-width:85px" required />
+          <button class="chip-btn" type="submit">+</button>
+        </form>
+      </div>
+
+      <!-- TAB NODI -->
+      <div class="tab-pane" id="tab-nodes">
+        <div class="panel-subtitle">🛡️ ARCHITETTURA RIDONDATA (4 NODI LIVE)</div>
+        <div id="nodesCardsBox" class="scroll-box" style="max-height:240px"></div>
+
+        <div class="panel-subtitle">🏠 PC HOME BRIDGE (OPZIONALE)</div>
+        <div class="inline-form">
+          <input id="inpCustomBridge" type="url" placeholder="https://tuo-tunnel.trycloudflare.com" />
+          <button id="btnSaveBridge" class="chip-btn" type="button">Salva</button>
+        </div>
+
+        <div class="info-note">
+          <strong>Installa su Smartphone (PWA):</strong><br/>
+          • <strong>Android (Chrome/Brave):</strong> Menu ⋮ → <em>Aggiungi a schermata Home</em>.<br/>
+          • <strong>iPhone (Safari):</strong> Condividi ↑ → <em>Aggiungi alla schermata Home</em>.<br/>
+          Puoi installarlo da qualsiasi dei 4 URL sopra: in caso di manutenzione di un nodo, la PWA passa automaticamente al successivo!
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- COMMAND PALETTE -->
+  <div id="cmdPalette" class="cmd-palette hidden">
+    <div class="cmd-card">
+      <input id="cmdSearch" type="text" placeholder="Comando rapido (es. briefing, war room, nodi)..." />
+      <div id="cmdList" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- MOBILE BOTTOM DOCK -->
+  <nav class="mobile-dock">
+    <button data-dock="chat" type="button">💬<span>Chat</span></button>
+    <button data-dock="omega" type="button">⚔<span>Omega</span></button>
+    <button data-dock="memory" type="button">🧠<span>Memory</span></button>
+    <button data-dock="agenda" type="button">📅<span>Agenda</span></button>
+    <button data-dock="nodes" type="button">🛡️<span>Nodi</span></button>
+  </nav>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

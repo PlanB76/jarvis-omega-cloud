@@ -1,0 +1,168 @@
+/**
+ * Zero-exposure PC -> Cloud KV sync, one-shot PIN bootstrap & HUD asset uploader.
+ * Reads B:\ai-brain-core\jarvis\jarvis_memory.db in readOnly mode.
+ * NEVER prints PINs, tokens, or secrets.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+const DB_PATH = 'B:\\ai-brain-core\\jarvis\\jarvis_memory.db';
+const PRIMARY_URL = process.env.JARVIS_CLOUD_PRIMARY || 'https://jarvis-omega.crabbyeco.workers.dev';
+const MIRROR_URL = process.env.JARVIS_CLOUD_MIRROR || 'https://jarvis-omega-mirror.crabbyeco.workers.dev';
+const BOOTSTRAP_NONCE = process.env.JARVIS_BOOTSTRAP_NONCE || '';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  const db = new DatabaseSync(DB_PATH, { readOnly: true });
+  const getSet = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value || '';
+  const ownerPin = getSet('omni_pin');
+  const guestPin = getSet('guest_pin');
+  if (!/^\d{6}$/.test(ownerPin)) throw new Error('omni_pin non trovato nel DB locale');
+
+  // 1. Check health
+  const hRes = await fetch(`${PRIMARY_URL}/api/health`);
+  const health = await hRes.json();
+  console.log('HEALTH_PRIMARY:', hRes.status, JSON.stringify({ node: health.node, storage: health.storage, bootstrapped: health.bootstrapped, aiReady: health.aiReady }));
+
+  // 2. Bootstrap one-shot if needed
+  let bootstrapHttp = 'SKIPPED_ALREADY_DONE';
+  if (!health.bootstrapped) {
+    if (!BOOTSTRAP_NONCE) throw new Error('JARVIS_BOOTSTRAP_NONCE mancante');
+    const bRes = await fetch(`${PRIMARY_URL}/api/auth/bootstrap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerPin, guestPin, bootstrapNonce: BOOTSTRAP_NONCE }),
+    });
+    bootstrapHttp = bRes.status;
+    if (!bRes.ok) {
+      const err = await bRes.json().catch(() => ({}));
+      throw new Error(`Bootstrap fallito HTTP ${bRes.status}: ${err.error || ''}`);
+    }
+    await sleep(2500);
+  }
+  console.log('BOOTSTRAP_HTTP:', bootstrapHttp);
+
+  // 3. Verify bootstrap lock on Mirror
+  const lockRes = await fetch(`${MIRROR_URL}/api/auth/bootstrap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerPin: '000000', bootstrapNonce: 'invalid' }),
+  });
+  console.log('LOCK_CHECK_MIRROR_HTTP:', lockRes.status);
+
+  // 4. Login with ownerPin (strictly in memory)
+  const lRes = await fetch(`${PRIMARY_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: ownerPin }),
+  });
+  const lData = await lRes.json();
+  console.log('LOGIN_HTTP:', lRes.status, 'ROLE:', lData.role || 'none');
+  if (!lRes.ok || !lData.token) throw new Error('Login fallito');
+
+  const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
+
+  // 5. Upload 7 static HUD assets into shared KV
+  const files = ['index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
+  let uploadedAssets = 0;
+  for (const f of files) {
+    const body = fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
+    const ext = path.extname(f).toLowerCase();
+    const uRes = await fetch(`${PRIMARY_URL}/api/admin/upload-asset`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ path: `/${f}`, type: MIME[ext] || 'text/plain; charset=utf-8', body }),
+    });
+    if (!uRes.ok) throw new Error(`Upload asset /${f} fallito: HTTP ${uRes.status}`);
+    uploadedAssets++;
+  }
+  console.log('UPLOADED_KV_ASSETS:', uploadedAssets);
+
+  // 6. Sync PC data -> Cloud KV
+  const user_facts = db.prepare('SELECT id, category, fact_key, fact_value, confidence, updated_at FROM user_facts').all();
+  const neurons = db.prepare('SELECT id, category, label, summary, source, created_at FROM neurons ORDER BY id DESC LIMIT 60').all();
+  const agenda_events = db.prepare('SELECT id, title, event_date, event_time, tag, created_at FROM agenda_events').all()
+    .map((e) => ({ id: e.id, title: e.title, event_date: e.event_date, event_time: e.event_time || '', notes: e.tag || '', done: 0, created_at: e.created_at }));
+  const crm_leads = db.prepare('SELECT id, name, project, stage, est_value, notes FROM crm_leads').all();
+
+  const sRes = await fetch(`${PRIMARY_URL}/api/sync/push`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads }),
+  });
+  const sData = await sRes.json();
+  console.log('SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'COUNTS:', JSON.stringify({
+    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length,
+  }));
+
+  // 7. Live E2E Tests
+  if (process.env.JARVIS_RUN_TESTS === '1') {
+    await sleep(1500);
+    const unauth = await fetch(`${PRIMARY_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'ping' }),
+    });
+    console.log('TEST_UNAUTH_401:', unauth.status);
+
+    const htmlPrim = await (await fetch(`${PRIMARY_URL}/`)).text();
+    const htmlMirr = await (await fetch(`${MIRROR_URL}/`)).text();
+    console.log('TEST_HUD_HTML:', JSON.stringify({
+      primaryHasJarvis: htmlPrim.includes('J.A.R.V.I.S.'),
+      mirrorHasJarvis: htmlMirr.includes('J.A.R.V.I.S.'),
+    }));
+
+    const chatRes = await fetch(`${PRIMARY_URL}/api/chat`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ message: 'Rispondi solo: CLOUD-OMEGA-ATTIVO', engine: 'fast' }),
+    });
+    const chatData = await chatRes.json();
+    console.log('TEST_CHAT_PRIMARY:', chatRes.status, 'NODE:', chatData.node, 'MODEL:', chatData.model, 'REPLY_LEN:', (chatData.reply || '').length);
+
+    const mirrorChat = await fetch(`${MIRROR_URL}/api/chat`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ message: 'Di solo: MIRROR-OK', engine: 'fast' }),
+    });
+    const mirrorData = await mirrorChat.json();
+    console.log('TEST_CHAT_MIRROR:', mirrorChat.status, 'NODE:', mirrorData.node, 'MODEL:', mirrorData.model, 'REPLY_LEN:', (mirrorData.reply || '').length);
+
+    const wrRes = await fetch(`${PRIMARY_URL}/api/omega/warroom`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ topic: 'Priorità settimanale per scalare libri AI e siti web.' }),
+    });
+    const wrData = await wrRes.json();
+    console.log('TEST_WARROOM:', wrRes.status, 'AGENTS:', (wrData.agents || []).length, 'HAS_SYNTH:', Boolean(wrData.synthesis));
+
+    const intelRes = await fetch(`${PRIMARY_URL}/api/omega/research?q=intelligenza+artificiale`, { headers: authHeaders });
+    const intelData = await intelRes.json();
+    console.log('TEST_INTEL:', intelRes.status, 'ARTICLES:', (intelData.articles || []).length);
+
+    const ssrfRes = await fetch(`${PRIMARY_URL}/api/omega/read-url`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ url: 'http://127.0.0.1:4200/' }),
+    });
+    console.log('TEST_SSRF_BLOCK:', ssrfRes.status);
+  }
+}
+
+main().catch((e) => {
+  console.error('SYNC_ERR:', e.message);
+  process.exit(1);
+});

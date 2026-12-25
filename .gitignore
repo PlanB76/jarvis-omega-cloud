@@ -1,0 +1,29 @@
+# Secrets & Environment
+.env
+.env.*
+*.env
+apikeys*
+secrets*
+*.local.*
+*.pem
+*.key
+*.token
+*.secret
+
+# Local databases & runtime caches
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+audio_cache/
+vision_cache/
+backups/
+*.log
+
+# Tooling
+node_modules/
+.wrangler/
+.DS_Store
+Thumbs.db
+worker/dist/

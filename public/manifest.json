@@ -1,0 +1,19 @@
+{
+  "name": "JARVIS OMEGA Cloud v6.0",
+  "short_name": "JARVIS OMEGA",
+  "description": "Assistente AI personale 24/7 con architettura ridondata multi-cloud (Cloudflare Primary, Mirror, Hostinger, GitHub Pages).",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#030812",
+  "theme_color": "#00e5ff",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon-jarvis.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
