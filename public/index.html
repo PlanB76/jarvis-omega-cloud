@@ -388,7 +388,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=27.0"></script>
+  <script src="./config.js?v=29.1"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
   <script src="./neuralog_voice_engine.js?v=27.0"></script>
   <script src="./neuralog_core3d.js?v=27.0"></script>
@@ -519,11 +519,14 @@
         } catch {}
       }
 
+      const DEFAULT_CLOUD_ENDPOINTS = [
+        { id: 'cf-primary', label: 'Cloudflare Primary', url: 'https://jarvis-omega.crabbyeco.workers.dev' },
+        { id: 'cf-mirror', label: 'Cloudflare Mirror', url: 'https://jarvis-omega-mirror.crabbyeco.workers.dev' },
+      ];
       function getEndpoints() {
-        if (IS_LOCAL || !CFG || !Array.isArray(CFG.endpoints) || !CFG.endpoints.length) {
-          return [{ id: 'local', url: '' }];
-        }
-        return CFG.endpoints;
+        if (IS_LOCAL) return [{ id: 'local', url: '' }];
+        if (CFG && Array.isArray(CFG.endpoints) && CFG.endpoints.length) return CFG.endpoints;
+        return DEFAULT_CLOUD_ENDPOINTS;
       }
 
       async function apiFetch(path, opts = {}, auth = true) {
@@ -535,6 +538,10 @@
           if (opts.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
           try {
             const res = await fetch(`${ep.url}${path}`, { ...opts, headers });
+            if (!IS_LOCAL && (res.status >= 500 || (res.headers.get('content-type') || '').toLowerCase().includes('text/html'))) {
+              lastErr = new Error(`Endpoint HTML/5xx (${res.status})`);
+              continue;
+            }
             if (res.status === 401 && auth && !IS_LOCAL) {
               token = '';
               localStorage.removeItem(TOKEN_KEY);
