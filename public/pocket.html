@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
+  <title>NEURALOG POCKET · AMOLED</title>
+  <style>
+    :root {
+      --accent: #f0aa46;
+      --ink: #f4efe6;
+      --dim: rgba(244, 239, 230, 0.56);
+      --ok: #35f2a0;
+      --cyan: #00e5ff;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100dvh;
+      background: #000; color: var(--ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    #bezel {
+      position: relative;
+      width: min(92vw, 400px);
+      height: min(92vw, 400px);
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 48%, rgba(240, 170, 70, 0.08), #020306 72%);
+      border: 2px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.9), inset 0 0 36px rgba(240, 170, 70, 0.12);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 26px 28px 28px;
+      overflow: hidden;
+    }
+    #transportRow {
+      display: flex; gap: 6px; font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase;
+    }
+    .t-pill {
+      padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+      color: var(--dim); background: rgba(255,255,255,0.03); cursor: pointer;
+    }
+    .t-pill.active {
+      border-color: var(--ok); color: var(--ok); box-shadow: 0 0 12px rgba(53,242,160,0.28);
+    }
+    #coreCanvas {
+      width: 170px; height: 170px; cursor: pointer; touch-action: none;
+    }
+    #personaLabel {
+      font-size: 0.68rem; letter-spacing: 0.34em; color: var(--accent); text-transform: uppercase;
+    }
+    #pocketReply {
+      width: 90%; min-height: 36px; max-height: 58px; overflow: hidden;
+      font-size: 0.78rem; line-height: 1.32; text-align: center; color: var(--ink);
+    }
+    #pocketForm {
+      display: flex; width: 84%; gap: 6px; margin-top: 4px;
+    }
+    #pocketInput {
+      flex: 1; min-width: 0; border-radius: 999px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.05); color: var(--ink); padding: 7px 12px; font-size: 0.78rem; outline: none;
+    }
+    #pocketSend {
+      width: 32px; height: 32px; border-radius: 50%; border: none;
+      background: var(--accent); color: #050505; font-weight: 900; cursor: pointer;
+    }
+    #meta {
+      margin-top: 16px; font-size: 0.68rem; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase; text-align: center;
+    }
+    #meta a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="bezel">
+    <div id="transportRow" role="group" aria-label="Trasporto Pocket">
+      <button class="t-pill active" data-mode="lan" type="button">LAN</button>
+      <button class="t-pill" data-mode="ble" type="button">BLE</button>
+      <button class="t-pill" data-mode="cloud" type="button">CLOUD</button>
+    </div>
+    <canvas id="coreCanvas" aria-label="NEURALOG Pocket Core"></canvas>
+    <div id="personaLabel">NEURALOG · J.A.R.V.I.S.</div>
+    <div id="pocketReply">Pronto. Tocca il nucleo o scrivi.</div>
+    <form id="pocketForm" autocomplete="off">
+      <input id="pocketInput" type="text" placeholder="Comando rapido..." />
+      <button id="pocketSend" type="submit" aria-label="Invia">↑</button>
+    </form>
+  </div>
+  <div id="meta">
+    ESP32-S3 / M5STACK AMOLED · AUTO-ROUTING QWEN 27B / 120B · <a href="./index.html">TORNA A FULL</a>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./neuralog_core3d.js"></script>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const CFG = window.JARVIS_CLOUD_CONFIG || null;
+      const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '4200';
+      const token = localStorage.getItem('jarvis_omega_cloud_token') || sessionStorage.getItem('jarvis_omega_cloud_token') || '';
+      let transport = IS_LOCAL ? 'lan' : 'cloud';
+      let listening = false;
+      let rec = null;
+
+      const core = window.NeuralogCore3D ? window.NeuralogCore3D($('coreCanvas'), {
+        onTap: () => toggleVoice(),
+      }) : null;
+
+      function updateTransportUI(mode) {
+        transport = mode;
+        document.querySelectorAll('.t-pill').forEach((b) => {
+          b.classList.toggle('active', b.dataset.mode === mode);
+        });
+      }
+      updateTransportUI(transport);
+
+      document.querySelectorAll('.t-pill').forEach((b) => {
+        b.addEventListener('click', () => {
+          const m = b.dataset.mode;
+          updateTransportUI(m);
+          if (m === 'ble') {
+            $('pocketReply').textContent = 'BLE pronto per M5Stack ESP32-S3 (fallback automatico se LAN cade).';
+          } else {
+            $('pocketReply').textContent = `Trasporto impostato: ${m.toUpperCase()}.`;
+          }
+        });
+      });
+
+      async function askPocket(msg) {
+        const clean = String(msg || '').trim();
+        if (!clean) return;
+        $('pocketInput').value = '';
+        $('pocketReply').textContent = 'Elaborazione…';
+        core?.setState('osint');
+        core?.pulseBurst();
+
+        const ep = (transport === 'cloud' && CFG?.endpoints?.[0]?.url) ? CFG.endpoints[0].url : '';
+        const headers = { 'Content-Type': 'application/json' };
+        if (ep && token) headers['Authorization'] = `Bearer ${token}`;
+
+        try {
+          const r = await fetch(`${ep}/api/pocket/chat`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ message: clean, transport, device: 'web-pocket-amoled' }),
+          });
+          const d = await r.json();
+          if (d.persona && core?.setPersona) core.setPersona(d.persona);
+          if (d.wordmark) $('personaLabel').textContent = d.wordmark;
+          if (d.colorHex) document.documentElement.style.setProperty('--accent', d.colorHex);
+          $('pocketReply').textContent = d.reply || d.error || 'Nessuna risposta.';
+          core?.setState('speaking');
+          if ('speechSynthesis' in window && d.reply) {
+            try {
+              window.speechSynthesis.cancel();
+              const u = new SpeechSynthesisUtterance(String(d.reply).slice(0, 320));
+              u.lang = 'it-IT'; u.rate = 1.05;
+              u.onend = () => core?.setState('idle');
+              u.onerror = () => core?.setState('idle');
+              window.speechSynthesis.speak(u);
+              return;
+            } catch {}
+          }
+          setTimeout(() => core?.setState('idle'), 900);
+        } catch (e) {
+          $('pocketReply').textContent = `Offline (${e.message})`;
+          core?.setState('idle');
+        }
+      }
+
+      function toggleVoice() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          $('pocketReply').textContent = 'Microfono non supportato: usa il campo testo.';
+          return;
+        }
+        if (listening && rec) {
+          listening = false;
+          try { rec.abort(); } catch {}
+          core?.setState('idle');
+          return;
+        }
+        listening = true;
+        core?.setState('listening');
+        $('pocketReply').textContent = 'In ascolto…';
+        rec = new SR();
+        rec.lang = 'it-IT';
+        rec.interimResults = false;
+        rec.onresult = (ev) => {
+          const t = ev.results?.[0]?.[0]?.transcript || '';
+          listening = false;
+          if (t) askPocket(t);
+        };
+        rec.onerror = () => { listening = false; core?.setState('idle'); };
+        rec.onend = () => { listening = false; };
+        try { rec.start(); } catch { listening = false; core?.setState('idle'); }
+      }
+
+      $('pocketForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        askPocket($('pocketInput').value);
+      });
+    })();
+  </script>
+</body>
+</html>

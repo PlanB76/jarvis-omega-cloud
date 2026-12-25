@@ -1,8 +1,9 @@
-const CACHE_NAME = 'neuralog-jarvis-v11-0';
+const CACHE_NAME = 'neuralog-jarvis-v12-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './telefono.html',
+  './pocket.html',
   './console.html',
   './neuralog_core3d.js',
   './config.js',

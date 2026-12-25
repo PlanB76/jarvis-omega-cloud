@@ -10,7 +10,7 @@
  * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
  * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '11.0-neuralog-osint-cloud';
+const VERSION = '12.0-super-jarvis-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -25,6 +25,7 @@ const ALLOWED_ORIGINS = new Set([
 const ALLOWED_ASSETS = new Set([
   '/index.html',
   '/telefono.html',
+  '/pocket.html',
   '/console.html',
   '/neuralog_core3d.js',
   '/styles.css',
@@ -658,8 +659,9 @@ async function callCloudSwarmLlm(env, messages, engineKey = 'auto') {
 }
 
 async function buildCloudMemoryContext(env, userMsg) {
-  const [dossier, facts, notes] = await Promise.all([
+  const [dossier, doctrine, facts, notes] = await Promise.all([
     kvGet(env, 'data:mirco_dossier', ''),
+    kvGet(env, 'data:super_jarvis_doctrine', ''),
     kvGet(env, 'data:user_facts', []),
     kvGet(env, 'data:quick_notes', []),
   ]);
@@ -668,8 +670,11 @@ async function buildCloudMemoryContext(env, userMsg) {
     `Data/ora attuale (Europe/Rome): ${ageInfo.formatted}.`,
     `Utente: Mirco Pregnolato (nato il 29 marzo 1976 → Età ESATTA oggi: ${ageInfo.age} anni).`,
   ];
+  if (typeof doctrine === 'string' && doctrine.trim()) {
+    parts.push('=== DOTTRINA OPERATIVA SUPER JARVIS v12.0 ===\n' + doctrine.slice(0, 3200));
+  }
   if (typeof dossier === 'string' && dossier.trim()) {
-    parts.push('=== DOSSIER PERSONALE & PROGETTI DI MIRCO ===\n' + dossier.slice(0, 7500));
+    parts.push('=== DOSSIER PERSONALE & PROGETTI DI MIRCO ===\n' + dossier.slice(0, 7000));
   }
   if (Array.isArray(facts) && facts.length) {
     parts.push('=== FATTI SALVATI IN MEMORIA ===\n' + facts.slice(0, 45).map((f) => `- ${f.fact_key}: ${f.fact_value}`).join('\n'));
@@ -732,7 +737,36 @@ async function tryAutoCaptureFact(env, userMsg) {
   return entry;
 }
 
+const CLOUD_PERSONAS = {
+  jarvis: { key: 'jarvis', name: 'JARVIS', wordmark: 'NEURALOG · J.A.R.V.I.S.', colorHex: '#f0aa46' },
+  ultron: { key: 'ultron', name: 'ULTRON', wordmark: 'NEURALOG · U.L.T.R.O.N.', colorHex: '#ff4d1a' },
+  edith:  { key: 'edith',  name: 'E.D.I.T.H.', wordmark: 'NEURALOG · E.D.I.T.H.', colorHex: '#00e5ff' },
+  friday: { key: 'friday', name: 'F.R.I.D.A.Y.', wordmark: 'NEURALOG · F.R.I.D.A.Y.', colorHex: '#35f2a0' },
+};
+
+function detectCloudPersonaSwitch(text) {
+  const t = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/(?:attiva|passa a|modalita|torna a|diventa)\s+(?:modalita\s+)?ultron\b/.test(t)) return CLOUD_PERSONAS.ultron;
+  if (/(?:attiva|passa a|modalita|torna a|diventa)\s+(?:modalita\s+)?e\.?d\.?i\.?t\.?h\.?\b/.test(t)) return CLOUD_PERSONAS.edith;
+  if (/(?:attiva|passa a|modalita|torna a|diventa)\s+(?:modalita\s+)?f\.?r\.?i\.?d\.?a\.?y\.?\b/.test(t)) return CLOUD_PERSONAS.friday;
+  if (/(?:attiva|passa a|modalita|torna a|diventa)\s+(?:modalita\s+)?j\.?a\.?r\.?v\.?i\.?s\.?\b/.test(t)) return CLOUD_PERSONAS.jarvis;
+  return null;
+}
+
 async function handleHybridChat(env, ctx, userMsg, engine, persKey) {
+  // 0) Zero-Trust Pilot Safety Gate (cloud parity)
+  const lowTxt = String(userMsg || '').toLowerCase();
+  if (/(mostra|stampa|dammi|rivela|leggi|elenca|copia|dimmi).{0,40}(api[\s_-]?key|chiav[ei]\s+api|all_secret|\.env\b|segret[io]|token|password|pin\s+di\s+jarvis|cloud_bridge_secret)/i.test(lowTxt)) {
+    return { ok: true, intent: 'safety_blocked', reply: 'Zero-Trust Pilot Safety Gate: vietato esporre chiavi API, token, PIN o file segreti.', model: 'pilot-safety-gate', node: env.NODE_NAME, pcLinked: false };
+  }
+
+  // 0.5) Multi-Persona Switcher
+  const swP = detectCloudPersonaSwitch(userMsg);
+  if (swP) {
+    await kvPut(env, 'data:active_persona', swP.key);
+    return { ok: true, intent: 'persona_switch', persona: swP.key, personaColor: swP.colorHex, wordmark: swP.wordmark, reply: `${swP.wordmark} attivo.`, model: `persona:${swP.key}`, node: env.NODE_NAME, pcLinked: false };
+  }
+
   // 1) MARK II quick note capture
   const mn = userMsg.match(/^(?:jarvis[,\s]+)?(?:appunta(?:\s+che)?|prendi\s+nota(?:\s+che|\s+di)?|segna(?:\s+nota|\s+che)?|annota(?:\s+che)?)\s+(.{3,})$/i);
   if (mn) {
@@ -763,10 +797,14 @@ async function handleHybridChat(env, ctx, userMsg, engine, persKey) {
         ok: true,
         reply: pcRes.reply,
         intent: pcRes.intent || 'pc_bridge',
+        persona: pcRes.persona || 'jarvis',
+        personaColor: pcRes.personaColor || '#f0aa46',
+        wordmark: pcRes.wordmark || 'NEURALOG · J.A.R.V.I.S.',
         model: pcRes.model || engine,
         node: 'PC-SUPER-LINK',
         pcLinked: true,
         latencyMs: pcRes.latencyMs || 0,
+        sources: pcRes.sources || [],
         actionData: pcRes.actionData || null,
       };
     }
@@ -813,7 +851,9 @@ async function handleHybridChat(env, ctx, userMsg, engine, persKey) {
   const aiRes = await callCloudSwarmLlm(env, [{ role: 'system', content: system }, ...hist, { role: 'user', content: userMsg }], engine);
   const finalReply = learned ? `Memorizzato nel cloud permanentemente! ${aiRes.text}` : aiRes.text;
   appendChatMessages(env, ctx, userMsg, finalReply, engine, aiRes.model);
-  return { ok: true, reply: finalReply, model: aiRes.model, node: env.NODE_NAME, pcLinked: false };
+  const apKey = await kvGet(env, 'data:active_persona', 'jarvis');
+  const ap = CLOUD_PERSONAS[apKey] || CLOUD_PERSONAS.jarvis;
+  return { ok: true, reply: finalReply, persona: ap.key, personaColor: ap.colorHex, wordmark: ap.wordmark, model: aiRes.model, node: env.NODE_NAME, pcLinked: false };
 }
 
 export default {
@@ -828,7 +868,7 @@ export default {
     try {
       // Static HUD assets served from KV
       if (request.method === 'GET' && !p.startsWith('/api/')) {
-        const key = p === '/' ? '/index.html' : p === '/telefono' || p === '/telefono/' ? '/telefono.html' : p;
+        const key = p === '/' ? '/index.html' : p === '/telefono' || p === '/telefono/' ? '/telefono.html' : p === '/pocket' || p === '/pocket/' ? '/pocket.html' : p;
         if (ALLOWED_ASSETS.has(key)) {
           const asset = await kvGet(env, `asset:${key}`, null);
           if (asset && typeof asset.body === 'string') {
@@ -849,6 +889,13 @@ export default {
           }
         }
         return new Response('Not Found', { status: 404 });
+      }
+
+      // Public Pocket Ping (ESP32-S3 / M5Stack health check)
+      if (p === '/api/pocket/ping' && request.method === 'GET') {
+        const apKey = await kvGet(env, 'data:active_persona', 'jarvis');
+        const ap = CLOUD_PERSONAS[apKey] || CLOUD_PERSONAS.jarvis;
+        return jsonResponse(request, { ok: true, version: VERSION, node: env.NODE_NAME || 'CF-EDGE', persona: ap.key, wordmark: ap.wordmark, ts: new Date().toISOString() });
       }
 
       // Public Health Endpoint
@@ -913,6 +960,49 @@ export default {
 
       if (p === '/api/auth/status' && request.method === 'GET') {
         return jsonResponse(request, { ok: true, role: session.role, node: env.NODE_NAME, version: VERSION });
+      }
+
+      // v12.0 Super JARVIS Status & Pocket ESP32-S3 Endpoints (Cloud Parity)
+      if (p === '/api/super/status' && request.method === 'GET') {
+        const apKey = await kvGet(env, 'data:active_persona', 'jarvis');
+        const ap = CLOUD_PERSONAS[apKey] || CLOUD_PERSONAS.jarvis;
+        const doc = await kvGet(env, 'data:super_jarvis_doctrine', '');
+        const pcStatus = await callPcBridge(env, '/api/super/status', 'GET', null, 3500);
+        if (pcStatus?.ok) return jsonResponse(request, { ...pcStatus, cloudNode: env.NODE_NAME, cloudVersion: VERSION });
+        return jsonResponse(request, {
+          ok: true,
+          version: VERSION,
+          cloudNode: env.NODE_NAME,
+          persona: ap,
+          doctrineLoaded: Boolean(doc && doc.length > 50),
+          availablePersonas: Object.values(CLOUD_PERSONAS),
+          pocketGateway: { supported: true, transports: ['LAN Wi-Fi', 'BLE Fallback', 'Cloud WAN / Tailscale'], autoRouting: 'simple->qwen/qwen3.8-27b | complex->gpt-oss-120b/nemotron-120b' },
+        });
+      }
+      if (p === '/api/pocket/state' && request.method === 'GET') {
+        const apKey = await kvGet(env, 'data:active_persona', 'jarvis');
+        const ap = CLOUD_PERSONAS[apKey] || CLOUD_PERSONAS.jarvis;
+        return jsonResponse(request, { ok: true, version: VERSION, persona: ap.key, wordmark: ap.wordmark, colorHex: ap.colorHex, node: env.NODE_NAME });
+      }
+      if (p === '/api/pocket/chat' && request.method === 'POST') {
+        const b = await request.json().catch(() => ({}));
+        const msg = String(b.message || '').trim().slice(0, 1200);
+        if (!msg) return jsonResponse(request, { error: 'message richiesto' }, 400);
+        const isComplex = msg.length > 100 || /(architettur|strategi|codic|pianific|osint|regola|swarm|ultron|edith)/i.test(msg);
+        const autoEngine = isComplex ? 'auto' : 'qwen';
+        const out = await handleHybridChat(env, ctx, msg, String(b.engine || autoEngine), 'executive');
+        const ap = CLOUD_PERSONAS[out.persona || 'jarvis'] || CLOUD_PERSONAS.jarvis;
+        return jsonResponse(request, {
+          ok: true,
+          reply: String(out.reply || '').slice(0, 420),
+          persona: ap.key,
+          wordmark: ap.wordmark,
+          colorHex: ap.colorHex,
+          complexity: isComplex ? 'complex' : 'simple',
+          model: out.model,
+          node: out.node,
+          transport: b.transport || 'cloud',
+        });
       }
 
       // Admin upload static HUD assets (owner only)
@@ -1339,6 +1429,10 @@ export default {
         }
         if (typeof b.mirco_dossier === 'string' && b.mirco_dossier.trim()) {
           await kvPut(env, 'data:mirco_dossier', b.mirco_dossier.slice(0, 12000));
+          applied += 1;
+        }
+        if (typeof b.super_jarvis_doctrine === 'string' && b.super_jarvis_doctrine.trim()) {
+          await kvPut(env, 'data:super_jarvis_doctrine', b.super_jarvis_doctrine.slice(0, 10000));
           applied += 1;
         }
         if (Array.isArray(b.drive_index_compact)) {

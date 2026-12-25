@@ -683,6 +683,9 @@
             $('connDot').classList.add('pc');
             $('connLabel').textContent = 'PC-SWARM';
           }
+          if (d.persona && core?.setPersona) core.setPersona(d.persona);
+          if (d.wordmark) $('wordmark').textContent = d.wordmark;
+          if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
 
           if (!fromVoice) {
             $('replyText').textContent = reply;
@@ -862,11 +865,23 @@
         }
       });
 
+      async function syncActivePersona() {
+        try {
+          const r = await apiFetch('/api/super/status');
+          if (!r.ok) return;
+          const s = await r.json();
+          if (s?.persona?.key && core?.setPersona) core.setPersona(s.persona.key);
+          if (s?.persona?.wordmark) $('wordmark').textContent = s.persona.wordmark;
+          if (s?.persona?.colorHex) document.documentElement.style.setProperty('--gold', s.persona.colorHex);
+        } catch {}
+      }
+
       // Boot
       if (!IS_LOCAL && !token) {
         showPinGate();
       } else {
         checkConnectionStatus();
+        syncActivePersona();
       }
       setInterval(() => { if (IS_LOCAL || token) checkConnectionStatus(); }, 45000);
     })();

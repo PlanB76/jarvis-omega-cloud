@@ -75,8 +75,8 @@ async function main() {
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
 
-  // 5. Upload 15 static HUD + NEURALOG 3D + Console + MARK II assets into shared KV
-  const files = ['index.html', 'telefono.html', 'console.html', 'neuralog_core3d.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
+  // 5. Upload 16 static HUD + NEURALOG 3D + Pocket + Console + MARK II assets into shared KV
+  const files = ['index.html', 'telefono.html', 'pocket.html', 'console.html', 'neuralog_core3d.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
   let uploadedAssets = 0;
   for (const f of files) {
     const body = fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
@@ -136,14 +136,20 @@ async function main() {
     }
   } catch {}
 
+  let super_jarvis_doctrine = '';
+  try {
+    const doctP = 'B:\\ai-brain-core\\jarvis\\super_jarvis_doctrine.md';
+    if (fs.existsSync(doctP)) super_jarvis_doctrine = fs.readFileSync(doctP, 'utf8');
+  } catch {}
+
   const sRes = await fetch(`${PRIMARY_URL}/api/sync/push`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config, mirco_dossier, drive_index_compact }),
+    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config, mirco_dossier, super_jarvis_doctrine, drive_index_compact }),
   });
   const sData = await sRes.json();
   console.log('SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'COUNTS:', JSON.stringify({
-    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length, driveItems: drive_index_compact.length,
+    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length, doctrineChars: super_jarvis_doctrine.length, driveItems: drive_index_compact.length,
   }));
 
   // 6b. Securely sync rotating Cloud LLM Pool (AES-GCM encrypted in KV, ZERO keys printed!)
