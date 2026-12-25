@@ -108,6 +108,17 @@
     let lastTapTs = 0;
     let lastTapX = 0;
     let lastTapY = 0;
+    let lastDoubleFireTs = 0;
+
+    function fireDoubleTap() {
+      const now = performance.now();
+      if (lastDoubleFireTs > 0 && (now - lastDoubleFireTs) < 480) return;
+      lastDoubleFireTs = now;
+      lastTapTs = 0;
+      targetAudio = 1.0;
+      velY += 0.08;
+      if (onDoubleTap) onDoubleTap();
+    }
 
     // Color state (lerped smoothly at 60fps)
     const curPal = {
@@ -196,11 +207,10 @@
       lastPY = p.y;
     };
     const up = () => {
-      if (dragging && dragMoved < 14) {
+      if (dragging && dragMoved < 26) {
         const now = performance.now();
-        if (lastTapTs > 0 && (now - lastTapTs) <= 380 && Math.hypot(lastPX - lastTapX, lastPY - lastTapY) < 42) {
-          lastTapTs = 0;
-          if (onDoubleTap) onDoubleTap();
+        if (lastTapTs > 0 && (now - lastTapTs) <= 520 && Math.hypot(lastPX - lastTapX, lastPY - lastTapY) < 78) {
+          fireDoubleTap();
         } else {
           lastTapTs = now;
           lastTapX = lastPX;
@@ -210,9 +220,16 @@
       }
       dragging = false;
     };
+    const cancel = () => { dragging = false; };
+    const onDblClick = (e) => {
+      e.preventDefault();
+      fireDoubleTap();
+    };
     canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
 
     function project(x, y, z, cx, cy, R) {
       const cy1 = Math.cos(rotY), sy1 = Math.sin(rotY);
@@ -440,8 +457,10 @@
         cancelAnimationFrame(rafId);
         if (ro) ro.disconnect();
         canvas.removeEventListener('pointerdown', down);
+        canvas.removeEventListener('dblclick', onDblClick);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
       },
     };
   };

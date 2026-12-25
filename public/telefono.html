@@ -118,6 +118,16 @@
     #statusLine.listening { color: var(--cyan); }
     #statusLine.osint { color: var(--ultron); }
     #statusLine.speaking { color: var(--gold); }
+    #micMeter {
+      width: 120px; height: 3px; margin-top: 6px; border-radius: 999px;
+      background: rgba(0, 229, 255, 0.14); overflow: hidden;
+    }
+    #micMeterFill {
+      width: 6%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--ok));
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.7);
+      transition: width 0.08s linear;
+    }
 
     /* Always-ready Command Bar + Expandable Response Card */
     #chatZone {
@@ -212,6 +222,7 @@
       <canvas id="coreCanvas" aria-label="NEURALOG 3D Interactive Core"></canvas>
       <div id="wordmark">NEURALOG</div>
       <div id="statusLine">DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO</div>
+      <div id="micMeter" class="hidden" aria-hidden="true"><div id="micMeterFill"></div></div>
     </div>
 
     <section id="chatZone">
@@ -247,6 +258,7 @@
       let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
 
       let voiceH24Active = false;
+      let startingVoice = false;
       let micAutoTried = false;
       let isBusy = false;
       let isSpeaking = false;
@@ -283,21 +295,51 @@
       });
 
       // Living 3D Neuralog Core — Double-Click / Double-Tap activates Active Listening (single tap pulses!)
+      function handleDoubleTapToggle() {
+        window.NeuralogVoice?.prepareGesture?.();
+        unlockAudio();
+        if (isSpeaking) {
+          stopSpeaking();
+          if (voiceH24Active) {
+            setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
+            if (!window.NeuralogVoice?.isVadActive?.()) scheduleListenRestart(180);
+          }
+          return;
+        }
+        const vs = window.NeuralogVoice?.getState?.();
+        if (voiceH24Active && vs?.audioState === 'suspended') {
+          window.NeuralogVoice.ensureAudioRunning?.().then(() => {
+            setStatus('● IN ASCOLTO · MICROFONO ATTIVO', 'listening');
+          });
+          return;
+        }
+        toggleVoiceH24(true);
+      }
+
       const core = window.NeuralogCore3D ? window.NeuralogCore3D($('coreCanvas'), {
         onTap: () => {
+          window.NeuralogVoice?.prepareGesture?.();
           unlockAudio();
           core?.pulseBurst();
         },
-        onDoubleTap: () => {
-          unlockAudio();
-          if (isSpeaking) {
-            stopSpeaking();
-            if (voiceH24Active) scheduleListenRestart(180);
-            return;
-          }
-          toggleVoiceH24(true);
-        },
+        onDoubleTap: handleDoubleTapToggle,
       }) : null;
+      $('wordmark')?.addEventListener('dblclick', (e) => { e.preventDefault(); handleDoubleTapToggle(); });
+      $('statusLine')?.addEventListener('dblclick', (e) => { e.preventDefault(); handleDoubleTapToggle(); });
+
+      // Keep AudioContext alive if user interacts after backgrounding/auto-arm
+      const resumeIfSuspended = () => {
+        const vs = window.NeuralogVoice?.getState?.();
+        if (voiceH24Active && vs?.audioState === 'suspended') {
+          window.NeuralogVoice.ensureAudioRunning?.().then((st) => {
+            if (st === 'running' && voiceH24Active && !isSpeaking && !isBusy) {
+              setStatus('● IN ASCOLTO · MICROFONO ATTIVO', 'listening');
+            }
+          });
+        }
+      };
+      window.addEventListener('pointerdown', resumeIfSuspended, { passive: true });
+      window.addEventListener('keydown', resumeIfSuspended, { passive: true });
 
       function setStatus(text, visualState = 'idle') {
         const el = $('statusLine');
@@ -314,6 +356,7 @@
 
       function unlockAudio() {
         try {
+          window.NeuralogVoice?.prepareGesture?.();
           if ('speechSynthesis' in window) window.speechSynthesis.resume();
           if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         } catch {}
@@ -463,6 +506,7 @@
         playingQueue = false;
         isSpeaking = false;
         clearInterval(speakingSimTimer);
+        window.NeuralogVoice?.stopAudio?.();
         if (currentAudioEl) {
           try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch {}
           currentAudioEl = null;
@@ -501,11 +545,18 @@
               const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; resolve(); };
               const wd = setTimeout(done, maxMs);
               if (td?.ok && td.audioUrl) {
-                const audio = new Audio(td.audioUrl);
-                currentAudioEl = audio;
-                audio.onended = done;
-                audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, done); };
-                audio.play().catch(() => speakBrowserFemale(item.text, done));
+                if (window.NeuralogVoice?.playAudioSrc) {
+                  currentAudioEl = window.NeuralogVoice.playAudioSrc(td.audioUrl, {
+                    onEnd: done,
+                    onError: () => { currentAudioEl = null; speakBrowserFemale(item.text, done); },
+                  });
+                } else {
+                  const audio = new Audio(td.audioUrl);
+                  currentAudioEl = audio;
+                  audio.onended = done;
+                  audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, done); };
+                  audio.play().catch(() => speakBrowserFemale(item.text, done));
+                }
               } else {
                 speakBrowserFemale(item.text, done);
               }
@@ -522,7 +573,7 @@
       }
 
       function restoreIdleOrListeningStatus() {
-        if (voiceH24Active) setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
+        if (voiceH24Active) setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
         else setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
       }
 
@@ -567,11 +618,18 @@
 
           const playSrc = audioUrl || (audioBase64 ? `data:${audioMime || 'audio/mpeg'};base64,${audioBase64}` : null);
           if (playSrc) {
-            const audio = new Audio(playSrc);
-            currentAudioEl = audio;
-            audio.onended = finish;
-            audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(clean, finish); };
-            audio.play().catch(() => speakBrowserFemale(clean, finish));
+            if (window.NeuralogVoice?.playAudioSrc) {
+              currentAudioEl = window.NeuralogVoice.playAudioSrc(playSrc, {
+                onEnd: finish,
+                onError: () => { currentAudioEl = null; speakBrowserFemale(clean, finish); },
+              });
+            } else {
+              const audio = new Audio(playSrc);
+              currentAudioEl = audio;
+              audio.onended = finish;
+              audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(clean, finish); };
+              audio.play().catch(() => speakBrowserFemale(clean, finish));
+            }
             return;
           }
           speakBrowserFemale(clean, finish);
@@ -735,7 +793,7 @@
                 let aUrl = null;
                 if (IS_LOCAL) {
                   try {
-                    const tr = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply }) });
+                    const tr = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) });
                     if (tr.ok) { const td = await tr.json(); if (td?.ok && td.audioUrl) aUrl = td.audioUrl; }
                   } catch {}
                 }
@@ -826,7 +884,7 @@
                 let audioUrl = d.audioUrl || null;
                 if (!audioUrl) {
                   try {
-                    const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply }) });
+                    const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply, lang: lastDetectedLang || 'auto' }) });
                     if (tRes.ok) {
                       const td = await tRes.json();
                       if (td?.ok && td.audioUrl) audioUrl = td.audioUrl;
@@ -879,7 +937,7 @@
               let audioMime = d.audioMime || 'audio/mpeg';
               if (!d.audioUrl && !audioB64) {
                 try {
-                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply }) });
+                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply, lang: lastDetectedLang || 'auto' }) });
                   if (tRes.ok) {
                     const td = await tRes.json();
                     if (td?.audioBase64) { audioB64 = td.audioBase64; audioMime = td.audioMime || 'audio/mpeg'; }
@@ -896,8 +954,8 @@
         } finally {
           isBusy = false;
           if (voiceH24Active) {
-            setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
-            scheduleListenRestart(280);
+            setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
+            if (!window.NeuralogVoice?.isVadActive?.()) scheduleListenRestart(280);
           } else {
             setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
           }
@@ -907,6 +965,7 @@
       // Continuous Active Listening Loop (Always simultaneous with Chat AI!)
       function scheduleListenRestart(delayMs = 340) {
         clearTimeout(restartTimer);
+        if (window.NeuralogVoice?.isVadActive?.()) return;
         if (!voiceH24Active || isBusy || isSpeaking) return;
         restartTimer = setTimeout(startRecognitionOnce, delayMs);
       }
@@ -959,60 +1018,104 @@
         }
       }
 
-      async function startVoiceH24(userTriggered = false) {
-        if (voiceH24Active) return;
-        if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
-        unlockAudio();
-        window.NeuralogVoice?.unlockAudio?.();
-        voiceH24Active = true;
-        $('btnVoice').classList.add('mic-on');
-        $('btnVoice').textContent = '● IN ASCOLTO';
-        setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
-        window.NeuralogDevice?.acquireWakeLock?.();
+      function setMicUiOff(statusMsg = 'DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO') {
+        voiceH24Active = false;
+        $('btnVoice').classList.remove('mic-on');
+        $('btnVoice').textContent = '🎙 ASCOLTO';
+        $('micMeter')?.classList.add('hidden');
+        if ($('micMeterFill')) $('micMeterFill').style.width = '6%';
+        setStatus(statusMsg, 'idle');
+      }
 
-        // v19.0 Primary: Universal Adaptive VAD + Groq whisper-large-v3-turbo (99+ languages, Brave/Safari/Chrome/Android!)
-        if (window.NeuralogVoice?.supported?.()) {
-          const okVad = await window.NeuralogVoice.startVadListening({
-            isLocal: IS_LOCAL,
-            apiFetch,
-            isSpeakingFn: () => isSpeaking,
-            isBusyFn: () => isBusy,
-            onLevel: (lvl) => core?.setAudioLevel(lvl),
-            onStatus: (txt, st) => { if (voiceH24Active && !isSpeaking) setStatus(txt, st); },
-            onBargeIn: () => {
-              stopSpeaking();
-              setStatus('● INTERROTTA · TI ASCOLTO', 'listening');
-            },
-            onDoubleClap: () => {
-              core?.pulseBurst();
-              setStatus('◈ DOPPIO BATTITO · BENVENUTO', 'osint');
-              sendQuery('routine benvenuto', true);
-            },
-            onTranscript: (txt, detectedLang) => {
-              lastDetectedLang = detectedLang || 'auto';
-              sendQuery(txt, true);
-            },
-          });
-          if (okVad) return;
+      async function startVoiceH24(userTriggered = false) {
+        if (voiceH24Active || startingVoice) return;
+        startingVoice = true;
+        window.NeuralogVoice?.prepareGesture?.();
+        unlockAudio();
+        if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
+        setStatus('◈ ATTIVAZIONE MICROFONO...', 'listening');
+
+        try {
+          // v19.1 Primary: Universal PCM 16kHz WAV + 500ms Pre-Roll + Groq whisper-large-v3-turbo (99+ languages)
+          if (window.NeuralogVoice?.startVadListening) {
+            const vadRes = await window.NeuralogVoice.startVadListening({
+              isLocal: IS_LOCAL,
+              apiFetch,
+              isSpeakingFn: () => isSpeaking,
+              isBusyFn: () => isBusy,
+              onLevel: (lvl) => {
+                core?.setAudioLevel(lvl);
+                const fill = $('micMeterFill');
+                if (fill) fill.style.width = `${Math.max(6, Math.round(lvl * 100))}%`;
+              },
+              onStatus: (txt, st) => { if (voiceH24Active && !isSpeaking) setStatus(txt, st); },
+              onBargeIn: () => {
+                stopSpeaking();
+                setStatus('● INTERROTTA · TI ASCOLTO', 'listening');
+              },
+              onDoubleClap: () => {
+                core?.pulseBurst();
+                setStatus('◈ DOPPIO BATTITO · BENVENUTO', 'osint');
+                sendQuery('routine benvenuto', true);
+              },
+              onEnded: (reason) => {
+                window.NeuralogDevice?.releaseWakeLock?.();
+                setMicUiOff(`⚠ ${reason || 'MICROFONO DISCONNESSO'}`);
+              },
+              onTranscript: (txt, detectedLang) => {
+                lastDetectedLang = detectedLang || 'auto';
+                sendQuery(txt, true);
+              },
+            });
+
+            if (vadRes?.ok) {
+              voiceH24Active = true;
+              $('btnVoice').classList.add('mic-on');
+              $('btnVoice').textContent = '● IN ASCOLTO';
+              $('micMeter')?.classList.remove('hidden');
+              window.NeuralogDevice?.acquireWakeLock?.();
+              if (vadRes.audioState === 'suspended') {
+                setStatus('DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO', 'idle');
+              } else {
+                setStatus('● IN ASCOLTO · TUTTE LE LINGUE', 'listening');
+              }
+              return;
+            }
+
+            // Honest diagnostic error — NEVER fake active listening!
+            if (vadRes && vadRes.code !== 'unsupported') {
+              setMicUiOff(`⚠ ${vadRes.message || 'MICROFONO NON DISPONIBILE'}`);
+              return;
+            }
+          }
+
+          // Fallback ONLY when browser does not support Web Audio / getUserMedia
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SR) {
+            setMicUiOff('⚠ BROWSER SENZA MICROFONO');
+            return;
+          }
+          voiceH24Active = true;
+          $('btnVoice').classList.add('mic-on');
+          $('btnVoice').textContent = '● IN ASCOLTO';
+          window.NeuralogDevice?.acquireWakeLock?.();
+          await startMicMeter();
+          startRecognitionOnce();
+        } finally {
+          startingVoice = false;
         }
-        // Fallback: Browser Web SpeechRecognition
-        await startMicMeter();
-        startRecognitionOnce();
       }
 
       async function toggleVoiceH24(userTriggered = false) {
         if (voiceH24Active) {
           if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'off');
-          voiceH24Active = false;
           clearTimeout(restartTimer);
           stopSpeaking();
           window.NeuralogVoice?.stopVadListening?.();
           stopMicMeter();
           window.NeuralogDevice?.releaseWakeLock?.();
           if (recognition) { try { recognition.abort(); } catch {} recognition = null; }
-          $('btnVoice').classList.remove('mic-on');
-          $('btnVoice').textContent = '🎙 ASCOLTO';
-          setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
+          setMicUiOff('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO');
           return;
         }
         await startVoiceH24(userTriggered);
@@ -1025,7 +1128,13 @@
         try {
           if (navigator.permissions?.query) {
             const p = await navigator.permissions.query({ name: 'microphone' });
-            if (p.state === 'granted') await startVoiceH24(false);
+            if (p.state === 'granted') {
+              await startVoiceH24(false);
+              const vs = window.NeuralogVoice?.getState?.();
+              if (voiceH24Active && vs?.audioState === 'suspended') {
+                setStatus('DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO', 'idle');
+              }
+            }
           }
         } catch {}
       }
