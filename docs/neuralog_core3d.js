@@ -91,6 +91,8 @@
       ultron:   { core: [255, 190, 150], primary: [255, 77, 26], secondary: [255, 36, 56], glow: [255, 58, 20], pulse: [255, 232, 210] },
       edith:    { core: [190, 255, 255], primary: [0, 229, 255], secondary: [72, 149, 255], glow: [0, 200, 255], pulse: [240, 255, 255] },
       friday:   { core: [196, 255, 226], primary: [53, 242, 160], secondary: [0, 210, 220], glow: [40, 220, 145], pulse: [240, 255, 246] },
+      karen:    { core: [232, 214, 255], primary: [179, 136, 255], secondary: [0, 215, 255], glow: [148, 96, 255], pulse: [250, 244, 255] },
+      jocasta:  { core: [255, 224, 236], primary: [255, 143, 184], secondary: [240, 170, 70], glow: [255, 108, 164], pulse: [255, 245, 250] },
     };
     let targetAudio = 0;
     let smoothAudio = 0;

@@ -21,6 +21,7 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -75,16 +76,19 @@ async function main() {
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
 
-  // 5. Upload 17 static HUD + NEURALOG 3D + NCM 3D + Pocket + Console + MARK II assets into shared KV
-  const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
+  // 5. Upload 19 static Super PWA assets (incl. PNG icons) into shared KV
+  const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png'];
   let uploadedAssets = 0;
   for (const f of files) {
-    const body = fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
     const ext = path.extname(f).toLowerCase();
+    const isBin = ext === '.png';
+    const body = isBin
+      ? fs.readFileSync(path.join(PUBLIC_DIR, f)).toString('base64')
+      : fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
     const uRes = await fetch(`${PRIMARY_URL}/api/admin/upload-asset`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ path: `/${f}`, type: MIME[ext] || 'text/plain; charset=utf-8', body }),
+      body: JSON.stringify({ path: `/${f}`, type: MIME[ext] || 'text/plain; charset=utf-8', body, base64: isBin }),
     });
     if (!uRes.ok) throw new Error(`Upload asset /${f} fallito: HTTP ${uRes.status}`);
     uploadedAssets++;

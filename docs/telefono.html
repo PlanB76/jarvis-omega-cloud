@@ -4,10 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#020307" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="NEURALOG" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <title>NEURALOG</title>
   <style>
     :root {
@@ -18,339 +22,181 @@
       --ok: #35f2a0;
       --ink: #f4efe6;
       --dim: rgba(244, 239, 230, 0.56);
-      --line: rgba(240, 170, 70, 0.24);
-      --glass: rgba(10, 14, 24, 0.68);
+      --line: rgba(240, 170, 70, 0.26);
+      --glass: rgba(10, 14, 24, 0.72);
       color-scheme: dark;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100dvh;
-      overflow: hidden;
+      margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none;
       background:
-        radial-gradient(ellipse 68% 58% at 50% 44%, rgba(240, 170, 70, 0.08), rgba(0, 229, 255, 0.03) 45%, rgba(2, 3, 7, 1) 78%),
+        radial-gradient(ellipse 72% 60% at 50% 40%, rgba(240, 170, 70, 0.09), rgba(0, 229, 255, 0.03) 48%, rgba(2, 3, 7, 1) 80%),
         var(--bg);
       color: var(--ink);
       font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     }
     .hidden { display: none !important; }
 
-    /* Minimal PIN Gate (shown ONLY on unauthenticated remote/cloud sessions) */
+    /* Minimal PIN Gate (remote/cloud only) */
     #pinGate {
-      position: fixed;
-      inset: 0;
-      z-index: 90;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 20px;
-      padding: 24px;
-      background: radial-gradient(circle at 50% 40%, rgba(240, 170, 70, 0.14), rgba(2, 3, 7, 0.98) 65%);
+      position: fixed; inset: 0; z-index: 90;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px;
+      background: radial-gradient(circle at 50% 40%, rgba(240, 170, 70, 0.14), rgba(2, 3, 7, 0.98) 66%);
       backdrop-filter: blur(18px);
     }
-    .pin-brand {
-      letter-spacing: 0.42em;
-      font-size: 0.85rem;
-      color: var(--gold);
-      text-transform: uppercase;
-      opacity: 0.92;
-    }
-    #pinForm {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-      width: 100%;
-      max-width: 280px;
-    }
+    .pin-brand { letter-spacing: 0.44em; text-indent: 0.44em; font-size: 0.9rem; color: var(--gold); text-transform: uppercase; }
+    #pinForm { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 280px; }
     #pinInput {
-      width: 100%;
-      padding: 14px 16px;
-      border-radius: 999px;
-      border: 1px solid rgba(240, 170, 70, 0.36);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--ink);
-      font-size: 1.55rem;
-      letter-spacing: 0.42em;
-      text-align: center;
-      outline: none;
-      transition: border-color 0.25s, box-shadow 0.25s;
+      width: 100%; padding: 14px 16px; border-radius: 999px; border: 1px solid rgba(240, 170, 70, 0.36);
+      background: rgba(255, 255, 255, 0.03); color: var(--ink); font-size: 1.55rem; letter-spacing: 0.42em; text-align: center; outline: none;
     }
-    #pinInput:focus {
-      border-color: var(--gold);
-      box-shadow: 0 0 26px rgba(240, 170, 70, 0.24);
-    }
+    #pinInput:focus { border-color: var(--gold); box-shadow: 0 0 26px rgba(240, 170, 70, 0.24); }
     #pinSubmit {
-      width: 100%;
-      padding: 12px;
-      border: none;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--gold), #ffcf70);
-      color: #0b0904;
-      font-size: 0.78rem;
-      font-weight: 800;
-      letter-spacing: 0.24em;
-      cursor: pointer;
+      width: 100%; padding: 12px; border: none; border-radius: 999px;
+      background: linear-gradient(135deg, var(--gold), #ffcf70); color: #0b0904; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.24em; cursor: pointer;
     }
-    #pinErr {
-      min-height: 18px;
-      font-size: 0.75rem;
-      color: #ff8a80;
-      letter-spacing: 0.06em;
-    }
+    #pinErr { min-height: 18px; font-size: 0.75rem; color: #ff8a80; }
 
-    /* Main Unified Dual-Active Full-Viewport Stage (3D Core + H24 Listening + Writing ALWAYS simultaneous) */
+    /* Tiny top-right status dot + discreet NCM 3D link */
+    #connDot {
+      position: fixed; top: calc(env(safe-area-inset-top, 10px) + 12px); right: 16px; z-index: 30;
+      display: flex; align-items: center; gap: 6px; font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase;
+      color: rgba(244, 239, 230, 0.48); user-select: none;
+    }
+    #connDot a { color: inherit; text-decoration: none; opacity: 0.85; margin-right: 6px; }
+    #connDot a:hover { color: var(--cyan); }
+    #connDot i { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px var(--gold); display: inline-block; }
+    #connDot.pc i { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+    /* First-Mobile Super PWA Stage: Big Living 3D Logo + Expandable Chat AI */
     #stage {
-      position: relative;
-      width: 100%;
-      height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
+      position: relative; width: 100%; height: 100dvh;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: calc(env(safe-area-inset-top, 12px) + 22px) 16px calc(env(safe-area-inset-bottom, 12px) + 74px);
+      gap: 10px;
+      transition: padding 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.chat-open #stage {
       justify-content: flex-start;
-      padding: calc(env(safe-area-inset-top, 10px) + 14px) 18px calc(env(safe-area-inset-bottom, 14px) + 74px);
+      padding-top: calc(env(safe-area-inset-top, 10px) + 14px);
     }
 
-    /* Living 3D Neuralog Core */
     #coreWrap {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
     }
     #coreCanvas {
-      width: clamp(160px, 30dvh, 250px);
-      height: clamp(160px, 30dvh, 250px);
-      display: block;
-      cursor: pointer;
-      touch-action: none;
+      width: clamp(220px, 42dvh, 330px);
+      height: clamp(220px, 42dvh, 330px);
+      display: block; cursor: pointer; touch-action: none;
+      transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.chat-open #coreCanvas {
+      width: clamp(138px, 21dvh, 185px);
+      height: clamp(138px, 21dvh, 185px);
     }
     @media (max-width: 600px) {
       #coreCanvas {
-        width: clamp(128px, 24dvh, 175px);
-        height: clamp(128px, 24dvh, 175px);
+        width: clamp(200px, 37dvh, 270px);
+        height: clamp(200px, 37dvh, 270px);
+      }
+      body.chat-open #coreCanvas {
+        width: clamp(118px, 18dvh, 150px);
+        height: clamp(118px, 18dvh, 150px);
       }
     }
 
-    /* Minimal Identity & Live Status Line */
     #wordmark {
-      margin-top: 4px;
-      font-size: clamp(0.76rem, 2.2vw, 0.92rem);
-      font-weight: 600;
-      letter-spacing: 0.46em;
-      text-indent: 0.46em;
-      color: rgba(244, 239, 230, 0.88);
-      text-transform: uppercase;
-      user-select: none;
+      margin-top: 2px; font-size: clamp(0.82rem, 2.5vw, 0.98rem); font-weight: 600;
+      letter-spacing: 0.44em; text-indent: 0.44em; color: rgba(244, 239, 230, 0.92);
+      text-transform: uppercase; user-select: none; text-align: center;
     }
     #statusLine {
-      margin-top: 10px;
-      min-height: 20px;
-      font-size: 0.72rem;
-      letter-spacing: 0.22em;
-      text-transform: uppercase;
-      color: var(--dim);
-      text-align: center;
-      user-select: none;
-      transition: color 0.3s;
+      margin-top: 6px; min-height: 18px; font-size: 0.68rem; letter-spacing: 0.2em;
+      text-transform: uppercase; color: var(--dim); text-align: center; user-select: none;
+      transition: color 0.3s; max-width: 92vw;
     }
     #statusLine.listening { color: var(--cyan); }
     #statusLine.osint { color: var(--ultron); }
     #statusLine.speaking { color: var(--gold); }
 
-    /* Tiny non-intrusive connection dot (top-right corner) */
-    #connDot {
-      position: fixed;
-      top: calc(env(safe-area-inset-top, 12px) + 12px);
-      right: 16px;
-      z-index: 30;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.62rem;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: rgba(244, 239, 230, 0.45);
-      user-select: none;
-    }
-    #connDot i {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--gold);
-      box-shadow: 0 0 8px var(--gold);
-      display: inline-block;
-    }
-    #connDot.pc i {
-      background: var(--ok);
-      box-shadow: 0 0 8px var(--ok);
-    }
-
-    /* Always-Active Command Line & Response Panel (simultaneous with H24 Listening) */
+    /* Always-ready Command Bar + Expandable Response Card */
     #chatZone {
-      width: 100%;
-      max-width: 720px;
-      margin-top: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      width: 100%; max-width: 680px; margin-top: 6px;
+      display: flex; flex-direction: column; gap: 10px; min-height: 0;
+    }
+    body.chat-open #chatZone {
       flex: 1;
-      min-height: 0;
-      opacity: 1;
-      transform: none;
-      pointer-events: auto;
     }
     #cmdForm {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 8px 6px 18px;
-      border-radius: 999px;
-      background: var(--glass);
-      border: 1px solid var(--line);
-      backdrop-filter: blur(14px);
-      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+      display: flex; align-items: center; gap: 8px; width: 100%;
+      padding: 5px 7px 5px 18px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px);
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
     }
     #cmdForm:focus-within {
-      border-color: rgba(240, 170, 70, 0.62);
-      box-shadow: 0 0 28px rgba(240, 170, 70, 0.16);
+      border-color: rgba(240, 170, 70, 0.66); box-shadow: 0 0 26px rgba(240, 170, 70, 0.18);
     }
     #cmdInput {
-      flex: 1;
-      background: transparent;
-      border: none;
-      outline: none;
-      color: var(--ink);
-      font-size: 0.98rem;
-      padding: 8px 0;
+      flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+      color: var(--ink); font-size: 0.96rem; padding: 8px 0;
     }
-    #cmdInput::placeholder { color: rgba(244, 239, 230, 0.36); }
+    #cmdInput::placeholder { color: rgba(244, 239, 230, 0.38); }
     #cmdSend {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      border: none;
-      background: linear-gradient(135deg, var(--gold), #ffd070);
-      color: #0b0904;
-      font-weight: 900;
-      font-size: 1rem;
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
+      width: 38px; height: 38px; border-radius: 50%; border: none; flex-shrink: 0;
+      background: linear-gradient(135deg, var(--gold), #ffd070); color: #0b0904;
+      font-weight: 900; font-size: 1rem; cursor: pointer; display: grid; place-items: center;
     }
     #replyBox {
-      flex: 1;
-      min-height: 80px;
-      overflow-y: auto;
-      padding: 18px 20px;
-      border-radius: 20px;
-      background: rgba(10, 14, 24, 0.46);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      backdrop-filter: blur(10px);
-      scrollbar-width: thin;
+      display: none; flex: 1; min-height: 60px; overflow-y: auto;
+      padding: 15px 18px; border-radius: 18px;
+      background: rgba(10, 14, 24, 0.54); border: 1px solid rgba(255, 255, 255, 0.09);
+      backdrop-filter: blur(12px); scrollbar-width: thin;
+    }
+    body.chat-open #replyBox {
+      display: block;
     }
     #replyText {
-      font-size: 0.98rem;
-      line-height: 1.62;
-      color: rgba(244, 239, 230, 0.93);
-      white-space: pre-wrap;
-      word-break: break-word;
+      font-size: 0.96rem; line-height: 1.6; color: rgba(244, 239, 230, 0.94);
+      white-space: pre-wrap; word-break: break-word;
     }
-    #replyText.placeholder {
-      color: rgba(244, 239, 230, 0.34);
-      text-align: center;
-      font-size: 0.88rem;
-    }
-    #sourcesRow {
-      margin-top: 14px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-    }
+    #replyText.placeholder { color: rgba(244, 239, 230, 0.36); text-align: center; font-size: 0.86rem; }
+    #sourcesRow { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
     .src-pill {
-      display: inline-block;
-      padding: 5px 11px;
-      border-radius: 999px;
-      background: rgba(240, 170, 70, 0.08);
-      border: 1px solid rgba(240, 170, 70, 0.28);
-      color: var(--gold);
-      font-size: 0.72rem;
-      text-decoration: none;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      vertical-align: middle;
-      transition: background 0.2s, border-color 0.2s;
+      display: inline-block; padding: 5px 11px; border-radius: 999px;
+      background: rgba(240, 170, 70, 0.08); border: 1px solid rgba(240, 170, 70, 0.28);
+      color: var(--gold); font-size: 0.72rem; text-decoration: none;
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
     }
-    .src-pill.drive {
-      background: rgba(0, 229, 255, 0.08);
-      border-color: rgba(0, 229, 255, 0.3);
-      color: var(--cyan);
-    }
-    .src-pill:hover { background: rgba(240, 170, 70, 0.18); }
+    .src-pill.drive { background: rgba(0, 229, 255, 0.08); border-color: rgba(0, 229, 255, 0.3); color: var(--cyan); }
 
-    /* Ultra-clean 2-mode bottom toggle */
+    /* Ultra-Clean Bottom Dock */
     #dock {
-      position: fixed;
-      left: 50%;
-      bottom: calc(env(safe-area-inset-bottom, 14px) + 14px);
-      transform: translateX(-50%);
-      z-index: 40;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px;
-      border-radius: 999px;
-      background: rgba(8, 11, 20, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      backdrop-filter: blur(16px);
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 12px) + 12px);
+      transform: translateX(-50%); z-index: 40;
+      display: flex; align-items: center; gap: 4px; padding: 5px;
+      border-radius: 999px; background: rgba(8, 11, 20, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.11); backdrop-filter: blur(16px);
+      max-width: calc(100vw - 24px);
     }
     .dock-btn {
-      border: none;
-      background: transparent;
-      color: var(--dim);
-      font-size: 0.74rem;
-      font-weight: 700;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      padding: 9px 18px;
-      border-radius: 999px;
-      cursor: pointer;
+      border: none; background: transparent; color: var(--dim);
+      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase;
+      padding: 9px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
       transition: background 0.25s, color 0.25s, box-shadow 0.25s;
-      white-space: nowrap;
     }
-    .dock-btn.active {
-      background: rgba(240, 170, 70, 0.18);
-      color: var(--ink);
-      box-shadow: 0 0 18px rgba(240, 170, 70, 0.2);
-    }
-    .dock-btn.mic-on {
-      background: rgba(0, 229, 255, 0.18);
-      color: var(--cyan);
-      box-shadow: 0 0 22px rgba(0, 229, 255, 0.28);
-    }
-    #btnMute {
-      padding: 9px 12px;
-      font-size: 0.85rem;
-    }
+    .dock-btn.active { background: rgba(240, 170, 70, 0.18); color: var(--ink); }
+    .dock-btn.mic-on { background: rgba(0, 229, 255, 0.2); color: var(--cyan); box-shadow: 0 0 20px rgba(0, 229, 255, 0.3); }
+    #btnMute { padding: 9px 11px; font-size: 0.85rem; }
+    #btnInstall { color: var(--ok); }
   </style>
 </head>
-<body class="mode-dual">
-  <!-- Tiny connection indicator + discreet NCM 3D link -->
+<body>
   <div id="connDot" title="Stato connessione Neuralog">
-    <a href="./ncm.html" style="color:inherit;text-decoration:none;opacity:.85;margin-right:8px;letter-spacing:.16em;">NCM</a>
+    <a href="./ncm.html">NCM</a>
     <i></i><span id="connLabel">OSINT</span>
   </div>
 
-  <!-- Minimal PIN Gate (only when unauthenticated on Cloud/remote) -->
+  <!-- Minimal PIN Gate (Cloud/remote only) -->
   <div id="pinGate" class="hidden">
     <div class="pin-brand">NEURALOG</div>
     <form id="pinForm" autocomplete="off">
@@ -360,31 +206,31 @@
     </form>
   </div>
 
-  <!-- Main Stage -->
+  <!-- Unified First-Mobile Stage: Living 3D Logo + Active Listening + Simultaneous AI Chat -->
   <main id="stage">
     <div id="coreWrap">
-      <canvas id="coreCanvas" aria-label="NEURALOG 3D Core"></canvas>
+      <canvas id="coreCanvas" aria-label="NEURALOG 3D Interactive Core"></canvas>
       <div id="wordmark">NEURALOG</div>
-      <div id="statusLine">TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA</div>
+      <div id="statusLine">TOCCA IL LOGO · ASCOLTO ATTIVO</div>
     </div>
 
-    <!-- Command Line + Response Zone (ALWAYS visible & simultaneous with H24 Listening) -->
     <section id="chatZone">
       <form id="cmdForm" autocomplete="off">
-        <input id="cmdInput" type="text" placeholder="Parla o scrivi a NEURALOG (OSINT · Drive · Deep Research · Swarm)..." />
+        <input id="cmdInput" type="text" placeholder="Parla o scrivi a NEURALOG..." />
         <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
       </form>
       <div id="replyBox">
-        <div id="replyText" class="placeholder">Doppia modalità attiva: puoi parlare e scrivere in contemporanea.</div>
+        <div id="replyText" class="placeholder">In ascolto e pronta a scrivere in contemporanea.</div>
         <div id="sourcesRow"></div>
       </div>
     </section>
   </main>
 
-  <!-- Minimal Dual-Active Dock -->
-  <nav id="dock" aria-label="Controlli voce">
-    <button id="btnModeVoice" class="dock-btn active" type="button">🎙 ASCOLTO H24</button>
+  <nav id="dock" aria-label="Controlli NEURALOG">
+    <button id="btnVoice" class="dock-btn" type="button">🎙 ASCOLTO</button>
+    <button id="btnChat" class="dock-btn" type="button">⌨ CHAT</button>
     <button id="btnMute" class="dock-btn" type="button" title="Voce ON/OFF">🔊</button>
+    <button id="btnInstall" class="dock-btn hidden" type="button">+ APP</button>
   </nav>
 
   <script src="./config.js"></script>
@@ -395,14 +241,15 @@
       const CFG = window.JARVIS_CLOUD_CONFIG || null;
       const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '4200';
       const TOKEN_KEY = 'jarvis_omega_cloud_token';
+      const LISTEN_PREF_KEY = 'neuralog_listen_pref';
       let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
 
-      const LISTEN_PREF_KEY = 'neuralog_listen_pref';
       let voiceH24Active = false;
       let micAutoTried = false;
       let isBusy = false;
       let isSpeaking = false;
       let chatMuted = false;
+      let chatOpen = false;
       let recognition = null;
       let restartTimer = null;
       let micStream = null;
@@ -411,17 +258,34 @@
       let micRaf = 0;
       let currentAudioEl = null;
       let speakingSimTimer = null;
+      let deferredInstallPrompt = null;
 
-      if ('serviceWorker' in navigator && !IS_LOCAL) {
+      // Register Service Worker (works on HTTPS + localhost for true Super PWA)
+      if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
 
-      // Initialize Living 3D Neuralog Core
+      // PWA Install Prompt
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        $('btnInstall').classList.remove('hidden');
+      });
+      $('btnInstall').addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice.catch(() => {});
+        deferredInstallPrompt = null;
+        $('btnInstall').classList.add('hidden');
+      });
+
+      // Living 3D Neuralog Core — Click/Tap activates Active Listening (or interrupts speaking!)
       const core = window.NeuralogCore3D ? window.NeuralogCore3D($('coreCanvas'), {
         onTap: () => {
+          unlockAudio();
           if (isSpeaking) {
             stopSpeaking();
-            if (voiceH24Active) scheduleListenRestart(200);
+            if (voiceH24Active) scheduleListenRestart(180);
             return;
           }
           toggleVoiceH24(true);
@@ -435,7 +299,19 @@
         core?.setState(visualState);
       }
 
-      // Unified Local/Cloud Failover API
+      function setChatOpen(open) {
+        chatOpen = Boolean(open);
+        document.body.classList.toggle('chat-open', chatOpen);
+        $('btnChat').classList.toggle('active', chatOpen);
+      }
+
+      function unlockAudio() {
+        try {
+          if ('speechSynthesis' in window) window.speechSynthesis.resume();
+          if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        } catch {}
+      }
+
       function getEndpoints() {
         if (IS_LOCAL || !CFG || !Array.isArray(CFG.endpoints) || !CFG.endpoints.length) {
           return [{ id: 'local', url: '' }];
@@ -490,12 +366,12 @@
             $('connLabel').textContent = 'PC-SWARM';
           } else {
             $('connDot').classList.remove('pc');
-            $('connLabel').textContent = 'CLOUD-OSINT';
+            $('connLabel').textContent = 'CLOUD';
           }
         } catch {}
       }
 
-      // Real-time Microphone Level Metering -> Drives 3D Core
+      // Live Mic Level Metering + Barge-In Duplex + Opt-In Double-Clap
       async function startMicMeter() {
         try {
           if (micStream) return;
@@ -506,7 +382,6 @@
           analyser.fftSize = 256;
           src.connect(analyser);
           const buf = new Uint8Array(analyser.frequencyBinCount);
-          // Barge-In Duplex (VOmHhN6hBoQ clean-room + pipecat BSD-2) & Opt-In Double-Clap (2NKpA6smfwg clean-room)
           let bargeStreak = 0;
           let lastClapMs = 0;
           let prevPeak = 0;
@@ -514,8 +389,7 @@
           const tick = () => {
             if (!micStream || !analyser) return;
             analyser.getByteFrequencyData(buf);
-            let sum = 0;
-            let peak = 0;
+            let sum = 0, peak = 0;
             for (let i = 0; i < buf.length; i++) {
               const v = buf[i];
               sum += v;
@@ -524,14 +398,14 @@
             const lvl = Math.min(1, (sum / buf.length) / 72);
             if (!isSpeaking) core?.setAudioLevel(lvl);
 
-            // Real-time Barge-In: only when user explicitly activated VOCE H24 and speaks firmly over TTS
+            // Real-time Barge-In (speak firmly while NEURALOG is talking to interrupt)
             if (voiceH24Active && isSpeaking) {
               if (lvl > 0.56) {
                 bargeStreak++;
                 if (bargeStreak >= 7) {
                   bargeStreak = 0;
                   stopSpeaking();
-                  setStatus('● INTERROTTO · TI ASCOLTO', 'listening');
+                  setStatus('● INTERROTTA · TI ASCOLTO', 'listening');
                   scheduleListenRestart(180);
                 }
               } else {
@@ -541,7 +415,7 @@
               bargeStreak = 0;
             }
 
-            // Opt-in Double-Clap welcome routine (ONLY while H24 listening is ON and idle; zero hidden listening)
+            // Opt-in Double-Clap welcome routine (ONLY when listening is ON and idle)
             if (voiceH24Active && !isSpeaking && !isBusy) {
               const nowMs = performance.now();
               if (peak > 228 && prevPeak < 155) {
@@ -565,18 +439,12 @@
 
       function stopMicMeter() {
         cancelAnimationFrame(micRaf);
-        if (micStream) {
-          micStream.getTracks().forEach((t) => t.stop());
-          micStream = null;
-        }
-        if (audioCtx) {
-          audioCtx.close().catch(() => {});
-          audioCtx = null;
-        }
+        if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+        if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
         analyser = null;
       }
 
-      // Voice Output (Local HD edge-tts -> Fallback Italian Web Speech)
+      // Natural Human Italian FEMALE Voice Output (IsabellaNeural MP3 -> ElsaNeural -> Female Browser Voice)
       function stopSpeaking() {
         isSpeaking = false;
         clearInterval(speakingSimTimer);
@@ -597,7 +465,7 @@
         }, 90);
       }
 
-      function speakReply(text, audioUrl) {
+      function speakReply(text, audioUrl, audioBase64, audioMime) {
         return new Promise((resolve) => {
           stopSpeaking();
           const clean = String(text || '')
@@ -617,32 +485,42 @@
             resolve();
           };
 
-          if (audioUrl) {
-            const audio = new Audio(audioUrl);
+          const playSrc = audioUrl || (audioBase64 ? `data:${audioMime || 'audio/mpeg'};base64,${audioBase64}` : null);
+          if (playSrc) {
+            const audio = new Audio(playSrc);
             currentAudioEl = audio;
             audio.onended = finish;
-            audio.onerror = () => {
-              currentAudioEl = null;
-              speakBrowser(clean, finish);
-            };
-            audio.play().catch(() => speakBrowser(clean, finish));
+            audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(clean, finish); };
+            audio.play().catch(() => speakBrowserFemale(clean, finish));
             return;
           }
-          speakBrowser(clean, finish);
+          speakBrowserFemale(clean, finish);
         });
       }
 
-      function speakBrowser(clean, done) {
+      function pickNaturalFemaleItalianVoice() {
+        const voices = window.speechSynthesis?.getVoices?.() || [];
+        const itVoices = voices.filter((v) => /it[-_]IT/i.test(v.lang));
+        const maleRx = /\b(diego|cosimo|luca|giuseppe|paolo|marco|matteo|giorgio|male|uomo)\b/i;
+        const femalePool = itVoices.filter((v) => !maleRx.test(v.name));
+        return (
+          femalePool.find((v) => /isabella|natural/i.test(v.name)) ||
+          femalePool.find((v) => /elsa|federica|alice|bianca|carla|emma|giulia|sofia|google italiano/i.test(v.name)) ||
+          femalePool[0] ||
+          itVoices[0] ||
+          null
+        );
+      }
+
+      function speakBrowserFemale(clean, done) {
         if (!('speechSynthesis' in window)) return done();
         try {
           const u = new SpeechSynthesisUtterance(clean.slice(0, 900));
-          const voices = window.speechSynthesis.getVoices();
-          const itVoice = voices.find((v) => /it[-_]IT/i.test(v.lang) && /diego|cosimo|luca|male|elsa|google/i.test(v.name))
-            || voices.find((v) => /it[-_]IT/i.test(v.lang));
-          if (itVoice) u.voice = itVoice;
+          const v = pickNaturalFemaleItalianVoice();
+          if (v) u.voice = v;
           u.lang = 'it-IT';
-          u.rate = 1.04;
-          u.pitch = 0.96;
+          u.rate = 1.0;
+          u.pitch = 1.0;
           u.onend = done;
           u.onerror = done;
           window.speechSynthesis.speak(u);
@@ -650,24 +528,25 @@
           done();
         }
       }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.onvoiceschanged = () => { pickNaturalFemaleItalianVoice(); };
+      }
 
-      // Send Message to NEURALOG JARVIS (Voice-only OR Minimal Chat)
       async function sendQuery(text, fromVoice = false) {
         const msg = String(text || '').trim();
         if (!msg || isBusy) return;
+        unlockAudio();
         isBusy = true;
 
-        // Pause recognition while thinking/speaking to prevent echo
-        if (recognition) {
-          try { recognition.abort(); } catch {}
-        }
+        if (recognition) { try { recognition.abort(); } catch {} }
 
-        setStatus('◈ RICERCA OSINT · DRIVE · SWARM...', 'osint');
+        setStatus('◈ ELABORAZIONE · OSINT · NCM...', 'osint');
         core?.pulseBurst();
+        setChatOpen(true);
 
         if (!fromVoice) $('cmdInput').value = '';
         $('replyText').classList.remove('placeholder');
-        $('replyText').textContent = fromVoice ? `« ${msg} »\n\nElaborazione in corso…` : 'Elaborazione in corso…';
+        $('replyText').textContent = fromVoice ? `« ${msg} »\n\nSto elaborando…` : 'Sto elaborando…';
         $('sourcesRow').innerHTML = '';
 
         try {
@@ -678,7 +557,7 @@
               engine: 'auto',
               voiceOnly: fromVoice,
               audio: !chatMuted,
-              channel: fromVoice ? 'voice-h24' : 'dual-chat',
+              channel: fromVoice ? 'voice-h24' : 'pwa-chat',
             }),
           });
           const d = await res.json();
@@ -692,7 +571,6 @@
           if (d.wordmark) $('wordmark').textContent = d.wordmark;
           if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
 
-          // ALWAYS display reply + clickable sources regardless of voice or text input
           $('replyText').textContent = reply;
           const sRow = $('sourcesRow');
           sRow.innerHTML = '';
@@ -708,25 +586,25 @@
           }
 
           if (!chatMuted) {
-            await speakReply(reply, d.audioUrl || null);
+            await speakReply(reply, d.audioUrl || null, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
           }
         } catch (e) {
           const errTxt = 'Connessione temporaneamente non disponibile.';
           $('replyText').textContent = `${errTxt} (${e.message})`;
-          if (fromVoice && !chatMuted) await speakReply(errTxt, null);
+          if (fromVoice && !chatMuted) await speakReply(errTxt, null, null, null);
         } finally {
           isBusy = false;
           if (voiceH24Active) {
-            setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
-            scheduleListenRestart(300);
+            setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
+            scheduleListenRestart(280);
           } else {
-            setStatus('TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA', 'idle');
+            setStatus('TOCCA IL LOGO · ASCOLTO ATTIVO', 'idle');
           }
         }
       }
 
-      // Continuous H24 Hands-Free Voice Loop (Always simultaneous with typing!)
-      function scheduleListenRestart(delayMs = 380) {
+      // Continuous Active Listening Loop (Always simultaneous with Chat AI!)
+      function scheduleListenRestart(delayMs = 340) {
         clearTimeout(restartTimer);
         if (!voiceH24Active || isBusy || isSpeaking) return;
         restartTimer = setTimeout(startRecognitionOnce, delayMs);
@@ -735,56 +613,45 @@
       function startRecognitionOnce() {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
-          setStatus('SCRITTURA ATTIVA · BROWSER SENZA MICROFONO', 'idle');
+          setStatus('CHAT ATTIVA · BROWSER SENZA MICROFONO', 'idle');
           voiceH24Active = false;
-          $('btnModeVoice').classList.remove('mic-on');
+          $('btnVoice').classList.remove('mic-on');
           return;
         }
         if (!voiceH24Active || isBusy || isSpeaking) return;
-
         try {
           if (recognition) { try { recognition.abort(); } catch {} }
           recognition = new SR();
           recognition.lang = 'it-IT';
           recognition.continuous = true;
           recognition.interimResults = true;
-
-          recognition.onstart = () => {
-            setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
-          };
-
+          recognition.onstart = () => setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
           recognition.onresult = (ev) => {
-            let finalText = '';
-            let interimText = '';
+            let finalText = '', interimText = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const t = ev.results[i][0]?.transcript || '';
               if (ev.results[i].isFinal) finalText += t;
               else interimText += t;
             }
             if (interimText.trim() && !isBusy && !isSpeaking) {
-              setStatus(`« ${interimText.trim().slice(-42)} »`, 'listening');
+              setStatus(`« ${interimText.trim().slice(-40)} »`, 'listening');
             }
             if (finalText.trim() && !isBusy && !isSpeaking) {
               sendQuery(finalText.trim(), true);
             }
           };
-
           recognition.onerror = (ev) => {
             if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
               voiceH24Active = false;
-              $('btnModeVoice').classList.remove('mic-on');
-              $('btnModeVoice').textContent = '🎙 ASCOLTO H24';
+              $('btnVoice').classList.remove('mic-on');
+              $('btnVoice').textContent = '🎙 ASCOLTO';
               stopMicMeter();
-              setStatus('CONSENTI MICROFONO PER ASCOLTO H24 · PUOI SCRIVERE', 'idle');
+              setStatus('CONSENTI MICROFONO · CHAT SEMPRE ATTIVA', 'idle');
             }
           };
-
           recognition.onend = () => {
-            if (voiceH24Active && !isBusy && !isSpeaking) {
-              scheduleListenRestart(300);
-            }
+            if (voiceH24Active && !isBusy && !isSpeaking) scheduleListenRestart(300);
           };
-
           recognition.start();
         } catch {
           scheduleListenRestart(800);
@@ -794,13 +661,11 @@
       async function startVoiceH24(userTriggered = false) {
         if (voiceH24Active) return;
         if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
-        try {
-          if ('speechSynthesis' in window) window.speechSynthesis.resume();
-        } catch {}
+        unlockAudio();
         voiceH24Active = true;
-        $('btnModeVoice').classList.add('mic-on');
-        $('btnModeVoice').textContent = '● IN ASCOLTO H24';
-        setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
+        $('btnVoice').classList.add('mic-on');
+        $('btnVoice').textContent = '● IN ASCOLTO';
+        setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
         await startMicMeter();
         startRecognitionOnce();
       }
@@ -808,51 +673,38 @@
       async function toggleVoiceH24(userTriggered = false) {
         if (voiceH24Active) {
           if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'off');
-          stopVoiceH24(true);
+          voiceH24Active = false;
+          clearTimeout(restartTimer);
+          stopSpeaking();
+          stopMicMeter();
+          if (recognition) { try { recognition.abort(); } catch {} recognition = null; }
+          $('btnVoice').classList.remove('mic-on');
+          $('btnVoice').textContent = '🎙 ASCOLTO';
+          setStatus('TOCCA IL LOGO · ASCOLTO ATTIVO', 'idle');
           return;
         }
         await startVoiceH24(userTriggered);
       }
 
-      function stopVoiceH24(resetStatus = true) {
-        voiceH24Active = false;
-        clearTimeout(restartTimer);
-        stopSpeaking();
-        stopMicMeter();
-        if (recognition) {
-          try { recognition.abort(); } catch {}
-          recognition = null;
-        }
-        $('btnModeVoice').classList.remove('mic-on');
-        $('btnModeVoice').textContent = '🎙 ASCOLTO H24';
-        if (resetStatus) setStatus('ASCOLTO IN PAUSA · PUOI SCRIVERE O RIATTIVARE', 'idle');
-      }
-
       async function autoArmListening() {
         if (micAutoTried) return;
         micAutoTried = true;
-        const pref = localStorage.getItem(LISTEN_PREF_KEY);
-        if (pref === 'off') return;
+        if (localStorage.getItem(LISTEN_PREF_KEY) === 'off') return;
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) {
-          setStatus('SCRITTURA ATTIVA · BROWSER SENZA MICROFONO', 'idle');
-          return;
-        }
+        if (!SR) return;
         try {
           if (navigator.permissions?.query) {
             const p = await navigator.permissions.query({ name: 'microphone' });
-            if (p.state === 'granted') {
-              await startVoiceH24(false);
-              return;
-            }
+            if (p.state === 'granted') await startVoiceH24(false);
           }
         } catch {}
-        // Respect browser permission policy: show transparent CTA and arm on first user click on stage/core/mic button
-        setStatus('TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA', 'idle');
       }
 
-      // Wire Dock & Form Events
-      $('btnModeVoice').addEventListener('click', () => toggleVoiceH24(true));
+      $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));
+      $('btnChat').addEventListener('click', () => {
+        setChatOpen(!chatOpen);
+        if (chatOpen) setTimeout(() => $('cmdInput')?.focus(), 140);
+      });
       $('btnMute').addEventListener('click', () => {
         chatMuted = !chatMuted;
         $('btnMute').textContent = chatMuted ? '🔇' : '🔊';
@@ -867,21 +719,12 @@
       $('pinForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const pin = $('pinInput').value.trim();
-        if (!/^\d{6}$/.test(pin)) {
-          $('pinErr').textContent = 'Inserisci 6 cifre.';
-          return;
-        }
+        if (!/^\d{6}$/.test(pin)) { $('pinErr').textContent = 'Inserisci 6 cifre.'; return; }
         $('pinErr').textContent = 'Verifica…';
         try {
-          const r = await apiFetch('/api/auth/login', {
-            method: 'POST',
-            body: JSON.stringify({ pin }),
-          }, false);
+          const r = await apiFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }, false);
           const d = await r.json();
-          if (!r.ok || !d.token) {
-            $('pinErr').textContent = d.error || 'PIN errato.';
-            return;
-          }
+          if (!r.ok || !d.token) { $('pinErr').textContent = d.error || 'PIN errato.'; return; }
           token = d.token;
           localStorage.setItem(TOKEN_KEY, token);
           $('pinInput').value = '';
@@ -905,7 +748,6 @@
         } catch {}
       }
 
-      // Boot
       if (!IS_LOCAL && !token) {
         showPinGate();
       } else {

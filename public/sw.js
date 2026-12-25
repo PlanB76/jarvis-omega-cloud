@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neuralog-v14-1';
+const CACHE_NAME = 'neuralog-v15-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const SHELL_ASSETS = [
   './neuralog_core3d.js',
   './config.js',
   './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
   './icon-jarvis.svg',
 ];
 
@@ -29,7 +31,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || req.url.includes('/api/')) return;
-  // Network-first so minimalist UI & 3D core always stay fresh on reload
   event.respondWith(
     fetch(req)
       .then((res) => {

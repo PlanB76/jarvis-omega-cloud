@@ -1,18 +1,53 @@
 {
+  "id": "neuralog-super-pwa",
   "name": "NEURALOG",
   "short_name": "NEURALOG",
-  "description": "NEURALOG v13.0 APEX — Nucleo Cognitivo AI personale con Barge-In, OSINT 5-fonti, Deep Research, Second Brain 5-cartelle e Swarm.",
-  "start_url": "/",
+  "description": "NEURALOG Super PWA — Nucleo 3D interattivo (JARVIS + ULTRON + E.D.I.T.H. + F.R.I.D.A.Y. + K.A.R.E.N. + J.O.C.A.S.T.A. + CORTEX 81+ + MYCELIUM) con voce naturale femminile italiana, ascolto attivo H24 e chat AI.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#030812",
-  "theme_color": "#00e5ff",
+  "background_color": "#020307",
+  "theme_color": "#020307",
   "orientation": "portrait-primary",
+  "categories": ["productivity", "utilities"],
   "icons": [
     {
-      "src": "/icon-jarvis.svg",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-jarvis.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Parla con NEURALOG",
+      "short_name": "Voce",
+      "url": "./",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Cervello 3D NCM",
+      "short_name": "NCM 3D",
+      "url": "./ncm.html",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Pocket AMOLED",
+      "short_name": "Pocket",
+      "url": "./pocket.html",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
     }
   ]
 }
