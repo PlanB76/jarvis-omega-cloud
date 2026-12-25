@@ -156,7 +156,7 @@ Write-Output ("SECRETS_COUNTS: groq={0} gemini={1} nvidia={2} openrouter={3}" -f
 $secretsPhp = $null; $groq.Clear(); $gemini.Clear(); $nvidia.Clear(); $openrouter.Clear()
 
 # 5. Upload all static PWA assets + .htaccess + APKs inside /jarvis/
-$files = @('.htaccess', 'index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'neuralog-os-agent.mjs', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png')
+$files = @('.htaccess', 'index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_avatar.jpg', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'neuralog-os-agent.mjs', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png')
 foreach ($apk in @('NEURALOG-Assistant.apk', 'NEURALOG-v28.apk', 'NEURALOG-v29-SAFE.apk')) {
   if (Test-Path (Join-Path $localDir $apk)) { $files += $apk }
 }

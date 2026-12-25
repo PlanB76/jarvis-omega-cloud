@@ -85,23 +85,23 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
     }
     #coreCanvas {
-      width: clamp(250px, 47dvh, 390px);
-      height: clamp(250px, 47dvh, 390px);
+      width: clamp(290px, 52dvh, 460px);
+      height: clamp(290px, 52dvh, 460px);
       display: block; cursor: pointer; touch-action: none;
       transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     }
     body.chat-open #coreCanvas {
-      width: clamp(155px, 23dvh, 215px);
-      height: clamp(155px, 23dvh, 215px);
+      width: clamp(190px, 29dvh, 270px);
+      height: clamp(190px, 29dvh, 270px);
     }
     @media (max-width: 600px) {
       #coreCanvas {
-        width: clamp(235px, 42dvh, 320px);
-        height: clamp(235px, 42dvh, 320px);
+        width: clamp(265px, 45dvh, 360px);
+        height: clamp(265px, 45dvh, 360px);
       }
       body.chat-open #coreCanvas {
-        width: clamp(132px, 20dvh, 172px);
-        height: clamp(132px, 20dvh, 172px);
+        width: clamp(160px, 24dvh, 210px);
+        height: clamp(160px, 24dvh, 210px);
       }
     }
 
@@ -391,7 +391,7 @@
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
   <script src="./neuralog_voice_engine.js?v=32.0"></script>
-  <script src="./neuralog_core3d.js?v=32.0"></script>
+  <script src="./neuralog_core3d.js?v=33.1"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
