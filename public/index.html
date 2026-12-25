@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
-  <title>JARVIS OMEGA Cloud v6.0 — 24/7 Multi-Cloud HUD</title>
+  <title>JARVIS OMNISCIENT SWARM v9.0 — PC-Bridge + Multi-LLM Cloud HUD</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -37,14 +37,15 @@
     <div class="brand">
       <div class="brand-dot"></div>
       <div>
-        <h1>J.A.R.V.I.S. <span>OMEGA CLOUD v6.0</span></h1>
-        <p class="subtitle">Multi-Cloud 24/7 · Failover Automatico · Streaming SSE · War Room · D1 Memory</p>
+        <h1>J.A.R.V.I.S. <span>OMNISCIENT SWARM v9.0</span></h1>
+        <p class="subtitle">PC-Bridge H24 · Antigravity · OpenMausBot 24 · 66 Groq + Gemini + Qwen + ChatGPT · 1.22M File</p>
       </div>
     </div>
 
     <div class="header-status">
       <button id="btnUpgradeSound" class="hud-link-btn" type="button" title="Effetto UPGRADE Martello di Thor (MARK II)">⚡ UPGRADE</button>
       <a href="./telefono.html" class="hud-link-btn" title="Interfaccia Smartphone MARK II">📱 TELEFONO</a>
+      <span id="pcBridgeBadge" class="hotkey-pill" title="Stato ponte Super-PC ↔ Cloud">CLOUD-SWARM</span>
       <span id="activeNodeBadge" class="hotkey-pill node-pill-ok" title="Nodo API attivo">CF-PRIMARY</span>
       <span id="roleBadge" class="hotkey-pill">OWNER</span>
       <button id="btnCmdPalette" class="hotkey-pill" type="button" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘ K</button>
@@ -98,6 +99,14 @@
         <button id="btnSaveSettings" class="chip-btn full-col" type="button">Salva Preferenze Cloud</button>
       </div>
 
+      <div class="panel-subtitle">STATO SWARM &amp; PC-BRIDGE</div>
+      <ul class="service-list">
+        <li><span>Super-PC Bridge</span><span class="svc-pill" id="statPcBridge">...</span></li>
+        <li><span>OpenMausBot 24</span><span class="svc-pill" id="statMausbot">0</span></li>
+        <li><span>AI-BRAIN SSOT</span><span class="svc-pill ok" id="statSsot">1.22M</span></li>
+        <li><span>Pool Cloud LLM</span><span class="svc-pill ok" id="statCloudPool">0</span></li>
+      </ul>
+
       <div class="panel-subtitle">STATO MEMORIA CLOUD</div>
       <ul class="service-list">
         <li><span>Fatti Persona</span><span class="svc-pill ok" id="statFacts">0</span></li>
@@ -123,9 +132,15 @@
       <div class="engine-bar">
         <span class="eng-label">MOTORE AI</span>
         <select id="selEngine" class="engine-select">
-          <option value="auto">Auto · Llama 3.3 70B Fast</option>
-          <option value="coder">Coder · Qwen 2.5 Coder 32B</option>
-          <option value="fast">Turbo · Llama 3.1 8B Fast</option>
+          <option value="auto">⚡ Swarm Auto (PC + 66 Groq + Cloud)</option>
+          <option value="groq">Groq GPT-OSS-120B</option>
+          <option value="qwen">Qwen 3.8 / Coder</option>
+          <option value="gemini">Gemini 2.5 Flash</option>
+          <option value="chatgpt">ChatGPT (GPT-4o)</option>
+          <option value="jury">⚖️ Giuria 3-LLM Parallela</option>
+          <option value="mausbot">🤖 OpenMausBot APEX 24</option>
+          <option value="antigravity">🚀 Antigravity Bus</option>
+          <option value="workers-ai">☁️ Cloudflare Llama 70B</option>
         </select>
         <button id="btnCoreToggle" class="chip-btn" type="button">🌐 GLOBO</button>
       </div>
@@ -133,6 +148,7 @@
       <div class="quick-triggers">
         <button id="btnMic" class="trigger-btn" type="button">🎤 Voce IT</button>
         <button id="btnBriefing" class="trigger-btn" type="button">☀️ Briefing</button>
+        <button id="btnQuickAiBrain" class="trigger-btn" type="button">🔎 AI-BRAIN 1.22M</button>
         <button id="btnQuickWarRoom" class="trigger-btn" type="button">⚔ War Room</button>
         <button id="btnQuickIntel" class="trigger-btn" type="button">🌐 Web Intel</button>
       </div>
@@ -269,7 +285,7 @@
 
         <div class="panel-subtitle">🏠 PC HOME BRIDGE (OPZIONALE)</div>
         <div class="inline-form">
-          <input id="inpCustomBridge" type="url" placeholder="https://tuo-tunnel.trycloudflare.com" />
+          <input id="inpCustomBridge" type="url" placeholder="https://tuo-bridge-privato.example" />
           <button id="btnSaveBridge" class="chip-btn" type="button">Salva</button>
         </div>
 

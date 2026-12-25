@@ -128,6 +128,44 @@ async function main() {
     facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length,
   }));
 
+  // 6b. Securely sync rotating Cloud LLM Pool (AES-GCM encrypted in KV, ZERO keys printed!)
+  const vaultPath = 'B:\\ai-brain-core\\vault\\ALL_SECRET.ENV';
+  if (fs.existsSync(vaultPath)) {
+    const rawLines = fs.readFileSync(vaultPath, 'utf8').split(/\r?\n/);
+    const groqSet = new Set();
+    const geminiSet = new Set();
+    const openaiSet = new Set();
+    const openrouterSet = new Set();
+    for (const ln of rawLines) {
+      const t = ln.trim();
+      if (!t || t.startsWith('#')) continue;
+      const eq = t.indexOf('=');
+      if (eq < 1) continue;
+      const k = t.slice(0, eq).trim();
+      let v = t.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      if (/^GROQ/i.test(k) && v.startsWith('gsk_') && v.length >= 24 && groqSet.size < 20) groqSet.add(v);
+      else if (/^GEMINI.*KEY/i.test(k) && v.startsWith('AIza') && v.length >= 24 && geminiSet.size < 4) geminiSet.add(v);
+      else if (/^OPENAI.*KEY/i.test(k) && v.startsWith('sk-') && !v.startsWith('sk-or-') && v.length >= 24 && openaiSet.size < 4) openaiSet.add(v);
+      else if (/^OPENROUTER.*KEY/i.test(k) && v.startsWith('sk-or-') && v.length >= 24 && openrouterSet.size < 4) openrouterSet.add(v);
+    }
+    const poolPayload = {
+      groq: [...groqSet],
+      gemini: [...geminiSet],
+      openai: [...openaiSet],
+      openrouter: [...openrouterSet],
+    };
+    const pRes = await fetch(`${PRIMARY_URL}/api/admin/sync-llm-pool`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(poolPayload),
+    });
+    const pData = await pRes.json().catch(() => ({}));
+    console.log('SYNC_LLM_POOL_HTTP:', pRes.status, 'COUNTS:', JSON.stringify(pData.counts || {}));
+  } else {
+    console.log('SYNC_LLM_POOL_SKIPPED: vault_not_found');
+  }
+
   // 7. Live E2E Tests
   if (process.env.JARVIS_RUN_TESTS === '1') {
     await sleep(1500);

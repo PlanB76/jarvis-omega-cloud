@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
-  <title>JARVIS OMEGA MARK II — Telefono Cloud</title>
+  <title>JARVIS OMNISCIENT SWARM v9.0 — Telefono</title>
   <style>
     :root{--c1:#f0aa46;--rgb1:240,170,70;--ink:#f5efe2;--dim:#9fb4c7;--ok:#35f2a0;--warn:#ffb347;--err:#ff5c5c;--bg:#02060c;--bg2:#0e1726;--vetro:rgba(8,22,38,.74);--bordo:rgba(240,170,70,.32);color-scheme:dark}
     *{box-sizing:border-box}
@@ -65,6 +65,7 @@
   <header>
     <h1 id="siglaTitle">J.A.R.V.I.S.</h1>
     <div class="hdr-right">
+      <span id="pcBadge" class="node-badge" style="border-color:rgba(240,170,70,.45);color:#f0aa46">CLOUD</span>
       <span id="nodeBadge" class="node-badge">CF-PRIMARY</span>
       <button id="btnUpgrade" class="pill-link" type="button">⚡ UPGRADE</button>
       <a class="pill-link" href="./index.html">PANNELLO</a>
@@ -79,9 +80,22 @@
 
   <form id="askForm" class="ask-bar">
     <button id="btnMic" class="mic-btn" type="button">🎤</button>
-    <input id="askInput" type="text" placeholder="Chiedi o di' «appunta che...»" autocomplete="off" />
+    <input id="askInput" type="text" placeholder="Chiedi a Swarm, Antigravity, MausBot o AI-BRAIN..." autocomplete="off" />
     <button type="submit">INVIA</button>
   </form>
+  <div style="display:flex;gap:6px;margin:-8px 0 12px;align-items:center;justify-content:center;flex-wrap:wrap">
+    <select id="selPhoneEngine" style="padding:5px 8px;border-radius:8px;border:1px solid var(--bordo);background:rgba(0,0,0,.55);color:var(--ink);font-size:12px">
+      <option value="auto">⚡ Swarm Auto (PC+66 Groq+Cloud)</option>
+      <option value="groq">Groq GPT-OSS-120B</option>
+      <option value="qwen">Qwen 3.8</option>
+      <option value="gemini">Gemini 2.5 Flash</option>
+      <option value="chatgpt">ChatGPT (GPT-4o)</option>
+      <option value="jury">⚖️ Giuria 3-LLM</option>
+      <option value="mausbot">🤖 OpenMausBot 24</option>
+      <option value="antigravity">🚀 Antigravity Bus</option>
+      <option value="workers-ai">☁️ Cloudflare Llama 70B</option>
+    </select>
+  </div>
 
   <main class="grid">
     <section class="card">
@@ -186,11 +200,17 @@
     }
 
     async function loadAll() {
-      const [cfg, br, ag] = await Promise.all([
+      const [cfg, br, ag, bst] = await Promise.all([
         apiFetch('/api/mark2/config').then(r => r.json()).catch(() => ({})),
         apiFetch('/api/briefing').then(r => r.json()).catch(() => ({})),
         apiFetch('/api/agenda').then(r => r.json()).catch(() => ({ events: [] })),
+        apiFetch('/api/bridge/status').then(r => r.json()).catch(() => ({})),
       ]);
+      const pcB = $('pcBadge');
+      if (pcB) {
+        if (bst.pcOnline) { pcB.textContent = 'PC-LINK'; pcB.style.color = '#35f2a0'; pcB.style.borderColor = 'rgba(53,242,160,.45)'; }
+        else { pcB.textContent = 'CLOUD-SWARM'; pcB.style.color = '#f0aa46'; pcB.style.borderColor = 'rgba(240,170,70,.45)'; }
+      }
       if (cfg.sigla) $('siglaTitle').textContent = cfg.sigla;
       if (cfg.colorHex) applyColor(cfg.colorHex);
       if (br.weather) {
@@ -210,12 +230,13 @@
       if (globo) globo.stato = 'elabora';
       $('statoTxt').textContent = 'ELABORAZIONE...';
       try {
-        const d = await (await apiFetch('/api/chat', { method: 'POST', body: JSON.stringify({ message: msg, engine: 'auto' }) })).json();
+        const eng = $('selPhoneEngine')?.value || 'auto';
+        const d = await (await apiFetch('/api/chat', { method: 'POST', body: JSON.stringify({ message: msg, engine: eng }) })).json();
         $('risposta').textContent = d.reply || 'Nessuna risposta.';
         if (d.action?.type === 'open_url' && d.action.url) window.open(d.action.url, '_blank', 'noopener');
         if (d.intent === 'quick_note') loadNotes();
         if (globo) globo.stato = 'parla';
-        $('statoTxt').textContent = `${d.node || 'CLOUD'} · RISPOSTA`;
+        $('statoTxt').textContent = `${d.pcLinked ? 'PC-SUPER-LINK' : (d.node || 'CLOUD')} · ${d.model || eng}`;
         setTimeout(() => { if (globo) globo.stato = 'riposo'; $('statoTxt').textContent = 'MARK II · CLOUD 24/7'; }, 2600);
       } catch (e) {
         $('risposta').textContent = 'Errore: ' + e.message;

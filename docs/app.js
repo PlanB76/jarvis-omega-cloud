@@ -299,7 +299,39 @@
     }));
   }
 
+  async function refreshBridgeStatus() {
+    try {
+      const res = await apiFetch('/api/bridge/status');
+      const d = await res.json();
+      const badge = $('pcBridgeBadge');
+      const stPc = $('statPcBridge');
+      const stMb = $('statMausbot');
+      const stSs = $('statSsot');
+      const stPl = $('statCloudPool');
+      if (d.pcOnline) {
+        if (badge) {
+          const filesLbl = d.pcStats?.aiBrain?.ssotFiles ? `${(d.pcStats.aiBrain.ssotFiles / 1000000).toFixed(2)}M` : '1.22M';
+          badge.textContent = `PC-LINK: ONLINE (${filesLbl})`;
+          badge.className = 'hotkey-pill node-pill-ok';
+        }
+        if (stPc) { stPc.textContent = 'ONLINE'; stPc.className = 'svc-pill ok'; }
+        if (stMb) { stMb.textContent = `${d.pcStats?.mausbotBots ?? 0} BOT`; stMb.className = d.pcStats?.mausbotOnline ? 'svc-pill ok' : 'svc-pill warn'; }
+        if (stSs && d.pcStats?.aiBrain?.ssotFiles) { stSs.textContent = d.pcStats.aiBrain.ssotFiles.toLocaleString('it-IT'); }
+      } else {
+        if (badge) { badge.textContent = 'CLOUD-SWARM'; badge.className = 'hotkey-pill'; }
+        if (stPc) { stPc.textContent = 'PC OFF'; stPc.className = 'svc-pill warn'; }
+        if (stMb) { stMb.textContent = 'OFFLINE'; stMb.className = 'svc-pill err'; }
+      }
+      if (stPl && d.cloudPoolCounts) {
+        const tot = (d.cloudPoolCounts.groq || 0) + (d.cloudPoolCounts.gemini || 0) + (d.cloudPoolCounts.openai || 0) + (d.cloudPoolCounts.openrouter || 0);
+        stPl.textContent = `${tot} KEY`;
+        stPl.className = tot > 0 ? 'svc-pill ok' : 'svc-pill warn';
+      }
+    } catch {}
+  }
+
   async function loadBriefingAndState() {
+    refreshBridgeStatus();
     const [bRes, mRes, fRes, brRes, aRes, lRes, rRes] = await Promise.all([
       apiFetch('/api/briefing'),
       apiFetch('/api/messages'),
@@ -430,6 +462,7 @@
     const metaEl = div.querySelector('.msg-meta');
     let fullText = '';
     let usedModel = engine;
+    let usedPcLink = false;
     try {
       const res = await apiFetch('/api/chat/stream', {
         method: 'POST',
@@ -452,7 +485,7 @@
           if (!payload || payload === '[DONE]') continue;
           try {
             const ev = JSON.parse(payload);
-            if (ev.meta) usedModel = ev.meta.model || usedModel;
+            if (ev.meta) { usedModel = ev.meta.model || usedModel; usedPcLink = Boolean(ev.meta.pcLinked); }
             if (ev.delta) {
               fullText += ev.delta;
               body.textContent = fullText;
@@ -462,7 +495,7 @@
         }
       }
       const ms = Math.round(performance.now() - t0);
-      if (metaEl) metaEl.textContent = `${activeEndpoint.id.toUpperCase()} · ${usedModel} · ${ms}ms`;
+      if (metaEl) metaEl.textContent = `${usedPcLink ? 'PC-SUPER-LINK' : activeEndpoint.id.toUpperCase()} · ${usedModel} · ${ms}ms`;
       $('modelLabel').textContent = usedModel;
       setHudState('ONLINE');
       speakText(fullText);
@@ -585,10 +618,50 @@
   $('btnBriefing').addEventListener('click', () => sendChat('Dammi un briefing esecutivo rapido su meteo, agenda di oggi, priorità e stato dei sistemi.'));
   $('btnQuickWarRoom').addEventListener('click', () => { switchTab('omega'); $('wrTopic').focus(); });
   $('btnQuickIntel').addEventListener('click', () => { switchTab('omega'); $('intelQuery').focus(); });
+  $('btnQuickAiBrain')?.addEventListener('click', async () => {
+    const q = prompt('Cerca nei 1.228.210 file AI-BRAIN (PC + D: + Drive):', 'DELTA');
+    if (!q || !q.trim()) return;
+    switchTab('omega');
+    $('intelOutput').innerHTML = `<div class="info-note">🔎 Interrogazione AI-BRAIN SSOT per "${q.trim()}"…</div>`;
+    try {
+      const res = await apiFetch(`/api/omni/search?q=${encodeURIComponent(q.trim())}`);
+      const d = await res.json();
+      const box = $('intelOutput');
+      box.innerHTML = '';
+      if (d.pcLinked && d.sources) {
+        const files = d.sources.files?.items || [];
+        const rag = d.sources.ragChunks?.items || [];
+        const syn = document.createElement('div');
+        syn.className = 'mini-card';
+        syn.innerHTML = `<strong>AI-BRAIN LIVE (${d.sources.files?.total?.toLocaleString('it-IT') || '1.22M'} file · ${d.latencyMs || 0}ms):</strong> ${files.length} file, ${rag.length} estratti RAG, ${(d.sources.council?.items || []).length} GOAT.`;
+        box.appendChild(syn);
+        for (const f of files.slice(0, 5)) {
+          const row = document.createElement('div');
+          row.className = 'item-row';
+          row.innerHTML = `<div><strong>[${f.source_disk}] ${f.file_name}</strong><small>${f.full_path || f.rel_path || ''}</small></div>`;
+          box.appendChild(row);
+        }
+      } else {
+        const facts = d.sources?.facts || [];
+        const syn = document.createElement('div');
+        syn.className = 'mini-card';
+        syn.innerHTML = `<strong>Ricerca Cloud (PC offline):</strong> ${facts.length} fatti trovati.`;
+        box.appendChild(syn);
+        for (const f of facts) {
+          const row = document.createElement('div');
+          row.className = 'item-row';
+          row.innerHTML = `<div><strong>${f.fact_key}</strong><small>${f.fact_value}</small></div>`;
+          box.appendChild(row);
+        }
+      }
+    } catch (e) {
+      $('intelOutput').innerHTML = `<div class="info-note">Errore ricerca AI-BRAIN: ${e.message}</div>`;
+    }
+  });
   $('btnRunWarRoom').addEventListener('click', runWarRoom);
   $('btnRunIntel').addEventListener('click', runIntel);
   $('btnReadUrl').addEventListener('click', runReadUrl);
-  $('btnRefreshNodes').addEventListener('click', checkAllNodes);
+  $('btnRefreshNodes').addEventListener('click', () => { checkAllNodes(); refreshBridgeStatus(); });
   $('btnMute').addEventListener('click', () => {
     muted = !muted;
     $('btnMute').textContent = muted ? '🔇' : '🔊';
@@ -713,6 +786,7 @@
 
   // Boot
   checkAllNodes();
+  setInterval(() => { if (sessionToken) refreshBridgeStatus(); }, 45000);
   if (sessionToken) {
     hidePinGate();
     loadBriefingAndState().catch(() => {});

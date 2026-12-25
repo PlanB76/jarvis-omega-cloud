@@ -1,13 +1,16 @@
 /**
- * JARVIS OMEGA Cloud v6.0 — Cloudflare Worker (Edge API + Workers KV + Workers AI + HUD from KV)
- * Security:
- * - Zero hardcoded secrets or PINs
- * - PBKDF2-SHA256 salted PIN hashing (100,000 iterations) + constant-time compare
- * - Stateless HMAC-SHA256 Bearer tokens (30 days)
- * - Strict CORS whitelist + SSRF protection on URL reader
- * - Structured JSON logs (never logs PINs, tokens, or secrets)
+ * JARVIS OMNISCIENT SWARM Cloud v9.0 — Cloudflare Worker
+ * Unified Hybrid Edge Orchestrator:
+ * - PC-First Encrypted Bridge Proxy (routes to Super-PC :4200 via cloudflared tunnel
+ *   when PC is online for full Antigravity Bus, 24 OpenMausBot bots, 66 Groq keys,
+ *   Qwen, Gemini, ChatGPT, Claude, 1.228.210 SSOT files, RAG, KG, Mycelium, 7.880 Skills!)
+ * - Autonomous Cloud Multi-LLM Swarm Failover (when PC is offline: AES-GCM encrypted KV
+ *   key pool rotating across Groq 120B / Qwen 3.8 / Gemini 2.5 Flash / ChatGPT /
+ *   3-LLM Parallel Jury / Cloudflare Workers AI Llama 3.3 70B!)
+ * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
+ * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '7.0-mark2-cloud';
+const VERSION = '9.0-omniscient-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -38,13 +41,18 @@ const ALLOWED_ASSETS = new Set([
 const AI_MODELS = {
   auto: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   coder: '@cf/qwen/qwen2.5-coder-32b-instruct',
+  qwen: '@cf/qwen/qwen2.5-coder-32b-instruct',
   fast: '@cf/meta/llama-3.1-8b-instruct-fast',
+  'workers-ai': '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 };
 
 const PERSONALITIES = {
-  ironic: 'Sei JARVIS OMEGA Cloud, assistente personale stile Iron Man di Mirco Pregnolato. Tono britannico elegante, lieve ironia da maggiordomo hi-tech, chirurgico e leale. Rispondi sempre in italiano naturale e conciso (2-4 frasi dense, pronte anche per sintesi vocale).',
-  executive: 'Sei JARVIS OMEGA Cloud, Chief of Staff operativo di Mirco Pregnolato. Zero fronzoli, solo priorità P0/P1 e azioni immediate. Rispondi sempre in italiano conciso (2-4 frasi pulite).',
-  strategic: 'Sei JARVIS OMEGA Cloud, architetto strategico dell’ecosistema AI di Mirco Pregnolato. Risposte lucide, sistemiche e ad alta leva in italiano (3-5 frasi scorrevoli).',
+  ironic:
+    'Sei JARVIS OMNISCIENT SWARM, assistente AI personale stile Iron Man di Mirco Pregnolato. Tono britannico elegante, lieve ironia da maggiordomo hi-tech, chirurgico e leale. Rispondi sempre in italiano naturale, chiaro e concreto.',
+  executive:
+    'Sei JARVIS OMNISCIENT SWARM, Chief of Staff operativo di Mirco Pregnolato. Zero fronzoli, solo priorità P0/P1 e azioni immediate in italiano conciso.',
+  strategic:
+    'Sei JARVIS OMNISCIENT SWARM, architetto strategico dell’ecosistema AI di Mirco Pregnolato. Risposte lucide, sistemiche e ad alta leva in italiano.',
 };
 
 const WMO_IT = {
@@ -52,6 +60,17 @@ const WMO_IT = {
   45: 'Nebbia', 48: 'Brina', 51: 'Pioviggine', 61: 'Pioggia leggera',
   63: 'Pioggia', 65: 'Pioggia forte', 71: 'Neve leggera', 80: 'Rovesci', 95: 'Temporale',
 };
+
+const IT_STOP = new Set([
+  'cerca', 'sul', 'sulla', 'sullo', 'sugli', 'sulle', 'web', 'internet', 'online', 'notizie', 'notizia',
+  'news', 'ultime', 'ultimi', 'ultima', 'ultimo', 'oggi', 'ieri', 'domani', 'google', 'ansa', 'dimmi',
+  'dammi', 'parlami', 'cosa', 'come', 'quando', 'dove', 'perche', 'quali', 'quale', 'quanto', 'quanti',
+  'sono', 'siamo', 'dalla', 'dello', 'della', 'degli', 'delle', 'nella', 'nello', 'negli', 'nelle',
+  'alla', 'allo', 'agli', 'alle', 'con', 'per', 'tra', 'fra', 'che', 'chi', 'cui', 'non', 'piu', 'molto',
+  'tutto', 'tutti', 'tutte', 'mio', 'mia', 'miei', 'mie', 'tuo', 'tua', 'suo', 'sua', 'uno', 'una', 'dei',
+  'del', 'nel', 'dal', 'sul', 'col', 'gli', 'loro', 'fare', 'puoi', 'voglio', 'vorrei', 'aggiornamento',
+  'novita', 'informazioni', 'info',
+]);
 
 function logEvent(level, event, detail = {}) {
   console.log(JSON.stringify({ level, event, ts: new Date().toISOString(), ...detail }));
@@ -65,7 +84,7 @@ function corsHeaders(request) {
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
-    'Vary': 'Origin',
+    Vary: 'Origin',
   };
 }
 
@@ -123,6 +142,13 @@ function timingSafeEqualStr(a, b) {
   return timingSafeEqualBytes(enc.encode(String(a)), enc.encode(String(b)));
 }
 
+function cryptoPickIndex(len) {
+  if (len <= 1) return 0;
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return arr[0] % len;
+}
+
 async function hashPin(pin, saltHex = null) {
   const salt = saltHex ? hexToBuf(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
@@ -141,6 +167,32 @@ async function hmacSign(dataStr, secretHex) {
   const key = await crypto.subtle.importKey('raw', hexToBuf(secretHex), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(dataStr));
   return b64urlEncode(sig);
+}
+
+async function deriveAesKey(secretHex) {
+  const hash = await crypto.subtle.digest('SHA-256', hexToBuf(secretHex));
+  return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function encryptJson(obj, secretHex) {
+  const key = await deriveAesKey(secretHex);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const pt = new TextEncoder().encode(JSON.stringify(obj));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, pt);
+  return { v: 1, iv: b64urlEncode(iv), ct: b64urlEncode(new Uint8Array(ct)) };
+}
+
+async function decryptJson(encObj, secretHex) {
+  if (!encObj || encObj.v !== 1 || !encObj.iv || !encObj.ct || !secretHex) return null;
+  try {
+    const key = await deriveAesKey(secretHex);
+    const iv = b64urlDecode(encObj.iv);
+    const ct = b64urlDecode(encObj.ct);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch {
+    return null;
+  }
 }
 
 async function createToken(role, secretHex) {
@@ -185,73 +237,13 @@ function logAudit(env, ctx, action, actor) {
   ctx.waitUntil(p);
 }
 
-async function fetchWeather(city) {
-  try {
-    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=it`, {
-      headers: { 'User-Agent': 'JarvisOmegaCloud/6.0' },
-    });
-    const geo = await geoRes.json();
-    const loc = geo?.results?.[0] || { name: city, latitude: 45.4642, longitude: 9.19 };
-    const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code,wind_speed_10m`);
-    const w = await wRes.json();
-    const cur = w?.current || {};
-    return {
-      city: loc.name || city,
-      temp: Math.round(cur.temperature_2m ?? 0),
-      wind: Math.round(cur.wind_speed_10m ?? 0),
-      desc: WMO_IT[cur.weather_code] || 'Variabile',
-    };
-  } catch {
-    return { city, temp: '--', wind: '--', desc: 'Non disponibile' };
-  }
-}
-
-async function buildMemoryContext(env) {
-  const facts = await kvGet(env, 'data:user_facts', []);
-  if (!facts.length) return '';
-  return '\n\nMemoria personale di Mirco:\n' + facts.slice(0, 12).map((f) => `- ${f.fact_key}: ${f.fact_value}`).join('\n');
-}
-
-async function callAi(env, messages, engineKey = 'auto') {
-  const preferred = AI_MODELS[engineKey] || AI_MODELS.auto;
-  if (env.GROQ_API_KEY && engineKey !== 'fast') {
-    try {
-      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: engineKey === 'coder' ? 'qwen/qwen3.8-27b' : 'openai/gpt-oss-120b', messages, max_tokens: 700, temperature: 0.55 }),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        const txt = j?.choices?.[0]?.message?.content;
-        if (txt) return { text: txt, model: 'groq/' + (j.model || 'oss') };
-      }
-    } catch {}
-  }
-
-  for (const model of [preferred, AI_MODELS.fast]) {
-    try {
-      const res = await env.AI.run(model, { messages, max_tokens: 750, temperature: 0.55 });
-      const text = typeof res?.response === 'string' ? res.response : (res?.choices?.[0]?.message?.content || '');
-      if (text) return { text, model };
-    } catch (e) {
-      logEvent('warn', 'ai_fallback', { model, err: String(e?.message || e) });
-    }
-  }
-  return { text: 'I modelli cloud sono momentaneamente occupati. Riprova tra qualche secondo.', model: 'fallback' };
-}
-
-function appendChatMessages(env, ctx, userMsg, reply, engine, model) {
-  const p = (async () => {
-    const msgs = await kvGet(env, 'data:messages', []);
-    const now = new Date().toISOString();
-    msgs.push(
-      { role: 'user', content: userMsg, engine, created_at: now },
-      { role: 'assistant', content: reply, engine: model, created_at: new Date(Date.now() + 1).toISOString() },
-    );
-    await kvPut(env, 'data:messages', msgs.slice(-60));
-  })().catch(() => {});
-  ctx.waitUntil(p);
+function getMircoAgeInfo() {
+  const now = new Date();
+  const formatted = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'full', timeStyle: 'short' }).format(now);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now).split('-').map(Number);
+  let age = parts[0] - 1976;
+  if (parts[1] < 3 || (parts[1] === 3 && parts[2] < 29)) age--;
+  return { formatted, age };
 }
 
 function isBlockedHostname(rawUrl) {
@@ -274,7 +266,7 @@ function isBlockedHostname(rawUrl) {
 }
 
 function stripHtml(html) {
-  return html
+  return String(html || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
@@ -284,6 +276,503 @@ function stripHtml(html) {
     .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function decodeXml(s) {
+  return String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+async function readTextBounded(res, maxBytes = 64000) {
+  const reader = res.body?.getReader();
+  if (!reader) return '';
+  const dec = new TextDecoder();
+  let out = '';
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      out += dec.decode(value, { stream: true });
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  return out;
+}
+
+function extractSearchQueryWords(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !IT_STOP.has(w))
+    .slice(0, 6);
+}
+
+async function fetchWebIntelCloud(query) {
+  const cleanWords = extractSearchQueryWords(query);
+  const q = (cleanWords.join(' ') || String(query || '').trim()).slice(0, 120);
+  const isGenericNews = !cleanWords.length || /^(news|notizie|cronaca|primo piano)$/i.test(q);
+
+  const [ansaRes, rssRes, wikiRes] = await Promise.allSettled([
+    fetch('https://www.ansa.it/sito/ansait_rss.xml', {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(6000),
+    }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
+    fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q || 'Italia')}&hl=it&gl=IT&ceid=IT:it`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(6000),
+    }).then((r) => (r.ok ? readTextBounded(r, 80000) : '')),
+    fetch(`https://it.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent((q || 'Italia').replace(/\s+/g, '_'))}`, {
+      headers: { 'User-Agent': 'JarvisOmniscient/9.0' },
+      signal: AbortSignal.timeout(5000),
+    }).then((r) => (r.ok ? r.json() : null)),
+  ]);
+
+  const parseRss = (xml, defaultSource, limit = 15) => {
+    const out = [];
+    for (const m of String(xml || '').matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+      if (out.length >= limit) break;
+      const b = m[1];
+      const title = decodeXml(b.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+      const url = decodeXml(b.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || '');
+      const pubDate = decodeXml(b.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i)?.[1] || '');
+      const source = decodeXml(b.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || '') || defaultSource;
+      if (title && url) out.push({ title, url, pubDate, source });
+    }
+    return out;
+  };
+
+  const articles = [];
+  if (rssRes.status === 'fulfilled' && rssRes.value) {
+    articles.push(...parseRss(rssRes.value, 'Google News IT', 5));
+  }
+  if (ansaRes.status === 'fulfilled' && ansaRes.value) {
+    const ansaItems = parseRss(ansaRes.value, 'ANSA.it', 20);
+    if (isGenericNews) {
+      articles.unshift(...ansaItems.slice(0, 5));
+    } else {
+      const matched = ansaItems.filter((a) => {
+        const hay = a.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return cleanWords.some((w) => w.length >= 3 && hay.includes(w));
+      });
+      if (matched.length) articles.unshift(...matched.slice(0, 4));
+      else if (articles.length === 0) articles.push(...ansaItems.slice(0, 4));
+    }
+  }
+
+  let wikiSnippet = '';
+  if (wikiRes.status === 'fulfilled' && wikiRes.value?.extract) {
+    wikiSnippet = String(wikiRes.value.extract).slice(0, 420);
+    if (wikiRes.value.content_urls?.desktop?.page) {
+      articles.unshift({
+        title: `Wikipedia: ${wikiRes.value.title}`,
+        url: wikiRes.value.content_urls.desktop.page,
+        source: 'Wikipedia IT',
+        pubDate: '',
+      });
+    }
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const a of articles) {
+    const key = a.title.toLowerCase().slice(0, 80);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(a);
+  }
+  return { q, articles: deduped.slice(0, 7), wikiSnippet };
+}
+
+async function fetchWeather(city) {
+  try {
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=it`, {
+      headers: { 'User-Agent': 'JarvisOmniscient/9.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+    const geo = await geoRes.json();
+    const loc = geo?.results?.[0] || { name: city, latitude: 45.4642, longitude: 9.19 };
+    const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code,wind_speed_10m`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const w = await wRes.json();
+    const cur = w?.current || {};
+    return {
+      city: loc.name || city,
+      temp: Math.round(cur.temperature_2m ?? 0),
+      wind: Math.round(cur.wind_speed_10m ?? 0),
+      desc: WMO_IT[cur.weather_code] || 'Variabile',
+    };
+  } catch {
+    return { city, temp: '--', wind: '--', desc: 'Non disponibile' };
+  }
+}
+
+async function getBridgeConfig(env) {
+  const [meta, enc] = await Promise.all([
+    kvGet(env, 'meta:auth', null),
+    kvGet(env, 'data:pc_bridge_enc', null),
+  ]);
+  if (!meta?.sessionHmacSecret || !enc) return null;
+  return decryptJson(enc, meta.sessionHmacSecret);
+}
+
+async function callPcBridge(env, apiPath, method = 'GET', bodyObj = null, timeoutMs = 15000) {
+  const cfg = await getBridgeConfig(env);
+  if (!cfg?.url || !cfg?.secret) return null;
+  const check = isBlockedHostname(cfg.url);
+  if (check.blocked) return null;
+  try {
+    const headers = { 'X-Jarvis-Bridge-Secret': cfg.secret };
+    if (bodyObj !== null) headers['Content-Type'] = 'application/json';
+    const res = await fetch(`${cfg.url.replace(/\/+$/, '')}${apiPath}`, {
+      method,
+      headers,
+      body: bodyObj !== null ? JSON.stringify(bodyObj) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    logEvent('warn', 'pc_bridge_unreachable', { path: apiPath, err: String(e?.message || e).slice(0, 60) });
+    return null;
+  }
+}
+
+async function getLlmPool(env) {
+  const [meta, enc] = await Promise.all([
+    kvGet(env, 'meta:auth', null),
+    kvGet(env, 'meta:llm_pool_enc', null),
+  ]);
+  if (!meta?.sessionHmacSecret || !enc) return { groq: [], gemini: [], openai: [], openrouter: [] };
+  const dec = await decryptJson(enc, meta.sessionHmacSecret);
+  return {
+    groq: Array.isArray(dec?.groq) ? dec.groq : [],
+    gemini: Array.isArray(dec?.gemini) ? dec.gemini : [],
+    openai: Array.isArray(dec?.openai) ? dec.openai : [],
+    openrouter: Array.isArray(dec?.openrouter) ? dec.openrouter : [],
+  };
+}
+
+async function callGroqPool(keys, model, messages, maxTokens = 1400) {
+  if (!keys.length) return null;
+  const start = cryptoPickIndex(keys.length);
+  const attempts = Math.min(4, keys.length);
+  for (let i = 0; i < attempts; i++) {
+    const apiKey = keys[(start + i) % keys.length];
+    try {
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.5 }),
+        signal: AbortSignal.timeout(16000),
+      });
+      if (r.status === 429) continue;
+      if (!r.ok) continue;
+      const j = await r.json();
+      const txt = String(j?.choices?.[0]?.message?.content || '').trim();
+      if (txt) return { text: txt, model: `groq/${j.model || model}` };
+    } catch {}
+  }
+  return null;
+}
+
+async function callGeminiPool(keys, messages, maxTokens = 1200) {
+  if (!keys.length) return null;
+  const sysMsg = messages.find((m) => m.role === 'system')?.content || '';
+  const contents = messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(m.content || '') }],
+    }));
+  for (const apiKey of keys.slice(0, 3)) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          ...(sysMsg ? { systemInstruction: { parts: [{ text: sysMsg }] } } : {}),
+          contents,
+          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.5 },
+        }),
+        signal: AbortSignal.timeout(16000),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const txt = String(j?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (txt) return { text: txt, model: 'gemini/gemini-2.5-flash' };
+    } catch {}
+  }
+  return null;
+}
+
+async function callOpenAiPool(keys, messages, maxTokens = 1200) {
+  if (!keys.length) return null;
+  for (const apiKey of keys.slice(0, 2)) {
+    try {
+      const r = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-4o-mini', messages, max_tokens: maxTokens, temperature: 0.5 }),
+        signal: AbortSignal.timeout(16000),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const txt = String(j?.choices?.[0]?.message?.content || '').trim();
+      if (txt) return { text: txt, model: `openai/${j.model || 'gpt-4o-mini'}` };
+    } catch {}
+  }
+  return null;
+}
+
+async function callWorkersAi(env, messages, modelKey = 'auto', maxTokens = 1400) {
+  const preferred = AI_MODELS[modelKey] || AI_MODELS.auto;
+  for (const model of [preferred, AI_MODELS.fast]) {
+    try {
+      const res = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.5 });
+      const text = typeof res?.response === 'string' ? res.response : (res?.choices?.[0]?.message?.content || '');
+      if (text) return { text: String(text).trim(), model };
+    } catch (e) {
+      logEvent('warn', 'workers_ai_fallback', { model, err: String(e?.message || e).slice(0, 80) });
+    }
+  }
+  return { text: 'I modelli cloud sono momentaneamente occupati. Riprova tra qualche secondo.', model: 'fallback' };
+}
+
+async function callCloudSwarmLlm(env, messages, engineKey = 'auto') {
+  const eng = String(engineKey || 'auto').toLowerCase();
+  if (eng === 'workers-ai' || eng === 'cloud-only' || eng === 'fast') {
+    return callWorkersAi(env, messages, eng === 'fast' ? 'fast' : 'workers-ai', 1400);
+  }
+
+  const pool = await getLlmPool(env);
+  const groqKeys = env.GROQ_API_KEY ? [env.GROQ_API_KEY, ...pool.groq] : pool.groq;
+
+  if (eng === 'jury') {
+    const jurySys = messages[0]?.content || '';
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const jMsgs = [
+      { role: 'system', content: `${jurySys}\nRispondi in italiano in max 2-3 frasi dense.` },
+      { role: 'user', content: lastUser },
+    ];
+    const [g1, g2, g3] = await Promise.allSettled([
+      callGroqPool(groqKeys, 'openai/gpt-oss-120b', jMsgs, 380),
+      callGroqPool(groqKeys, 'qwen/qwen3.8-27b', jMsgs, 380),
+      callGeminiPool(pool.gemini, jMsgs, 380),
+    ]);
+    const valid = [
+      g1.status === 'fulfilled' && g1.value ? { name: 'Groq 120B', ...g1.value } : null,
+      g2.status === 'fulfilled' && g2.value ? { name: 'Qwen 3.8', ...g2.value } : null,
+      g3.status === 'fulfilled' && g3.value ? { name: 'Gemini 2.5', ...g3.value } : null,
+    ].filter(Boolean);
+    if (valid.length) {
+      const synth = await callWorkersAi(
+        env,
+        [
+          { role: 'system', content: 'Sei JARVIS, presidente della Giuria 3-LLM. Sintetizza un verdetto unico, preciso e concreto in italiano.' },
+          { role: 'user', content: `Domanda: "${lastUser}"\nPareri:\n` + valid.map((v) => `- ${v.name}: ${v.text}`).join('\n') },
+        ],
+        'auto',
+        900
+      );
+      return { text: synth.text, model: `cloud-jury(${valid.length}/3)` };
+    }
+  }
+
+  if (eng === 'gemini') {
+    const r = await callGeminiPool(pool.gemini, messages, 1300);
+    if (r) return r;
+  }
+  if (eng === 'chatgpt' || eng === 'openai') {
+    const r = await callOpenAiPool(pool.openai, messages, 1300);
+    if (r) return r;
+  }
+  if (eng === 'qwen' || eng === 'coder') {
+    const r = await callGroqPool(groqKeys, 'qwen/qwen3.8-27b', messages, 1300);
+    if (r) return r;
+    return callWorkersAi(env, messages, 'qwen', 1300);
+  }
+  if (eng === 'groq' || eng === 'auto') {
+    const r = await callGroqPool(groqKeys, 'openai/gpt-oss-120b', messages, 1400);
+    if (r) return r;
+    const gem = await callGeminiPool(pool.gemini, messages, 1300);
+    if (gem) return gem;
+    const oai = await callOpenAiPool(pool.openai, messages, 1300);
+    if (oai) return oai;
+  }
+
+  return callWorkersAi(env, messages, eng, 1400);
+}
+
+async function buildCloudMemoryContext(env, userMsg) {
+  const [dossier, facts, notes] = await Promise.all([
+    kvGet(env, 'data:mirco_dossier', ''),
+    kvGet(env, 'data:user_facts', []),
+    kvGet(env, 'data:quick_notes', []),
+  ]);
+  const ageInfo = getMircoAgeInfo();
+  const parts = [
+    `Data/ora attuale (Europe/Rome): ${ageInfo.formatted}.`,
+    `Utente: Mirco Pregnolato (nato il 29 marzo 1976 → Età ESATTA oggi: ${ageInfo.age} anni).`,
+  ];
+  if (typeof dossier === 'string' && dossier.trim()) {
+    parts.push('=== DOSSIER PERSONALE & PROGETTI DI MIRCO ===\n' + dossier.slice(0, 7500));
+  }
+  if (Array.isArray(facts) && facts.length) {
+    parts.push('=== FATTI SALVATI IN MEMORIA ===\n' + facts.slice(0, 45).map((f) => `- ${f.fact_key}: ${f.fact_value}`).join('\n'));
+  }
+  if (Array.isArray(notes) && notes.length) {
+    parts.push('=== ULTIMI APPUNTI ===\n' + notes.slice(0, 8).map((n) => `- ${n.content}`).join('\n'));
+  }
+
+  const low = String(userMsg || '').toLowerCase();
+  const wantsWeb =
+    /cerca|sul web|su internet|online|notizi|news|google|ansa|ultim[aei]|novit[aà]|oggi|ieri|prezz|quotazion|borsa|bitcoin|legge|decreto|normativa/i.test(userMsg) &&
+    !/(quanti anni ho|chi sono|dove sono nato|la mia storia|miei progetti|miei libri)/i.test(low);
+  if (wantsWeb) {
+    const wi = await fetchWebIntelCloud(userMsg);
+    const lines = [];
+    if (wi.wikiSnippet) lines.push(`- [Wikipedia IT] ${wi.wikiSnippet}`);
+    for (const a of wi.articles.slice(0, 5)) {
+      lines.push(`- [${a.source}] ${a.title}${a.pubDate ? ` (${a.pubDate})` : ''} ${a.url}`);
+    }
+    if (lines.length) {
+      parts.push(
+        '=== RISULTATI WEB LIVE (REGOLA FERREA: USA SOLO QUESTE FONTI, NON INVENTARE MAI TITOLI O FATTI) ===\n' +
+          lines.join('\n')
+      );
+    } else {
+      parts.push('=== RISULTATI WEB LIVE ===\nNessun articolo live recuperato in questo turno. Dillo chiaramente e NON inventare titoli o notizie.');
+    }
+  }
+  return parts.join('\n\n');
+}
+
+function appendChatMessages(env, ctx, userMsg, reply, engine, model) {
+  const p = (async () => {
+    const msgs = await kvGet(env, 'data:messages', []);
+    const now = new Date().toISOString();
+    msgs.push(
+      { role: 'user', content: userMsg, engine, created_at: now },
+      { role: 'assistant', content: reply, engine: model, created_at: new Date(Date.now() + 1).toISOString() }
+    );
+    await kvPut(env, 'data:messages', msgs.slice(-60));
+  })().catch(() => {});
+  ctx.waitUntil(p);
+}
+
+async function tryAutoCaptureFact(env, userMsg) {
+  const m = String(userMsg || '').match(/^(?:jarvis[,\s]+)?(?:ricorda(?:ti)?\s+che|salva\s+in\s+memoria\s+che|memorizza\s+che)\s+(.{4,240})$/i);
+  if (!m) return null;
+  const val = m[1].trim();
+  const facts = await kvGet(env, 'data:user_facts', []);
+  const entry = {
+    id: crypto.randomUUID(),
+    category: 'auto-learn',
+    fact_key: `nota_${Date.now()}`,
+    fact_value: val,
+    confidence: 1.0,
+    updated_at: new Date().toISOString(),
+  };
+  facts.unshift(entry);
+  await kvPut(env, 'data:user_facts', facts.slice(0, 150));
+  return entry;
+}
+
+async function handleHybridChat(env, ctx, userMsg, engine, persKey) {
+  // 1) MARK II quick note capture
+  const mn = userMsg.match(/^(?:jarvis[,\s]+)?(?:appunta(?:\s+che)?|prendi\s+nota(?:\s+che|\s+di)?|segna(?:\s+nota|\s+che)?|annota(?:\s+che)?)\s+(.{3,})$/i);
+  if (mn) {
+    const content = mn[1].trim();
+    const notes = await kvGet(env, 'data:quick_notes', []);
+    const note = { id: crypto.randomUUID(), title: content.split(/\s+/).slice(0, 5).join(' '), content, source: 'chat', created_at: new Date().toISOString() };
+    notes.unshift(note);
+    await kvPut(env, 'data:quick_notes', notes.slice(0, 120));
+    return { ok: true, intent: 'quick_note', reply: `Appunto salvato nel cloud, Signore: «${content}».`, note, node: env.NODE_NAME, model: 'mark2-notes', pcLinked: false };
+  }
+
+  // 2) Auto-learn fact locally in KV
+  const learned = await tryAutoCaptureFact(env, userMsg);
+
+  // 3) PC-FIRST HYBRID BRIDGE PROXY (full Antigravity, 24 MausBot, 66 Groq, 1.22M files, RAG, KG!)
+  const bypassPc = engine === 'workers-ai' || engine === 'cloud-only';
+  if (!bypassPc) {
+    const pcRes = await callPcBridge(
+      env,
+      '/api/bridge/chat',
+      'POST',
+      { message: userMsg, engine, channel: 'cloud-bridge' },
+      24000
+    );
+    if (pcRes?.ok && pcRes.reply) {
+      appendChatMessages(env, ctx, userMsg, pcRes.reply, engine, `PC:${pcRes.model || engine}`);
+      return {
+        ok: true,
+        reply: pcRes.reply,
+        intent: pcRes.intent || 'pc_bridge',
+        model: pcRes.model || engine,
+        node: 'PC-SUPER-LINK',
+        pcLinked: true,
+        latencyMs: pcRes.latencyMs || 0,
+        actionData: pcRes.actionData || null,
+      };
+    }
+  }
+
+  // 4) MARK II custom commands (fallback when PC offline)
+  const m2 = await kvGet(env, 'data:mark2_config', { assistantName: 'JARVIS', customCommands: '', customPersonality: '' });
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  let cleanMsg = norm(userMsg);
+  for (const pref of [norm(m2.assistantName), 'jarvis', 'hey jarvis', 'ok jarvis']) {
+    if (pref && cleanMsg.startsWith(pref + ' ')) cleanMsg = cleanMsg.slice(pref.length).trim();
+  }
+  for (const rawLine of String(m2.customCommands || '').split(/\r?\n/)) {
+    const ln = rawLine.trim();
+    if (!ln || ln.startsWith('#')) continue;
+    const sep = ln.includes('→') ? '→' : ln.includes('->') ? '->' : null;
+    if (!sep) continue;
+    const [lft, ...rst] = ln.split(sep);
+    const trig = norm(lft);
+    const act = rst.join(sep).trim();
+    if (trig && act && (cleanMsg === trig || cleanMsg.startsWith(trig + ' '))) {
+      const mu = act.match(/^apri\s+(https?:\/\/\S+|[a-z0-9.-]+\.[a-z]{2,}\S*)/i);
+      if (mu) {
+        const target = mu[1].startsWith('http') ? mu[1] : 'https://' + mu[1];
+        return { ok: true, intent: 'open_url', reply: `Apro subito ${target}, Signore.`, action: { type: 'open_url', url: target }, node: env.NODE_NAME, model: 'mark2-command', pcLinked: false };
+      }
+      return { ok: true, intent: 'custom_command', reply: act, node: env.NODE_NAME, model: 'mark2-command', pcLinked: false };
+    }
+  }
+
+  // 5) AUTONOMOUS CLOUD MULTI-LLM SWARM (PC OFF / workers-ai selected)
+  const m2Addon =
+    (m2.assistantName && m2.assistantName.toLowerCase() !== 'jarvis' ? `\nIl tuo nome ora è ${m2.assistantName}.` : '') +
+    (m2.customPersonality ? '\n' + String(m2.customPersonality).split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n') : '');
+  const memCtx = await buildCloudMemoryContext(env, userMsg);
+  const system = `${PERSONALITIES[persKey] || PERSONALITIES.ironic}${m2Addon}\nNOTA: In questo turno stai rispondendo in modalità Cloud Swarm autonomo (Super-PC offline o modalità cloud selezionata). Basati SOLO sul dossier, sui fatti e sui risultati web reali sotto.\n\n${memCtx}`;
+
+  const histAll = await kvGet(env, 'data:messages', []);
+  const hist = (Array.isArray(histAll) ? histAll : []).slice(-10).map((m) => ({
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: String(m.content || '').slice(0, 1200),
+  }));
+
+  const aiRes = await callCloudSwarmLlm(env, [{ role: 'system', content: system }, ...hist, { role: 'user', content: userMsg }], engine);
+  const finalReply = learned ? `Memorizzato nel cloud permanentemente! ${aiRes.text}` : aiRes.text;
+  appendChatMessages(env, ctx, userMsg, finalReply, engine, aiRes.model);
+  return { ok: true, reply: finalReply, model: aiRes.model, node: env.NODE_NAME, pcLinked: false };
 }
 
 export default {
@@ -298,7 +787,7 @@ export default {
     try {
       // Static HUD assets served from KV
       if (request.method === 'GET' && !p.startsWith('/api/')) {
-        const key = p === '/' ? '/index.html' : (p === '/telefono' || p === '/telefono/' ? '/telefono.html' : p);
+        const key = p === '/' ? '/index.html' : p === '/telefono' || p === '/telefono/' ? '/telefono.html' : p;
         if (ALLOWED_ASSETS.has(key)) {
           const asset = await kvGet(env, `asset:${key}`, null);
           if (asset && typeof asset.body === 'string') {
@@ -313,7 +802,7 @@ export default {
           }
           if (key === '/index.html') {
             return new Response(
-              `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>JARVIS OMEGA</title></head><body style="background:#030812;color:#00e5ff;font-family:sans-serif;padding:40px;text-align:center"><h1>JARVIS OMEGA Cloud (${env.NODE_NAME})</h1><p>API attiva. Apri l'HUD su <a style="color:#fff" href="https://mircopregnolato.it/jarvis/">mircopregnolato.it/jarvis/</a>.</p></body></html>`,
+              `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>JARVIS OMNISCIENT SWARM</title></head><body style="background:#030812;color:#00e5ff;font-family:sans-serif;padding:40px;text-align:center"><h1>JARVIS OMNISCIENT SWARM v9.0 (${env.NODE_NAME})</h1><p>API attiva. Apri l'HUD su <a style="color:#fff" href="https://mircopregnolato.it/jarvis/">mircopregnolato.it/jarvis/</a>.</p></body></html>`,
               { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
             );
           }
@@ -336,7 +825,7 @@ export default {
         });
       }
 
-      // One-shot secure PIN Bootstrap (permanently locks once meta:auth exists)
+      // One-shot secure PIN Bootstrap
       if (p === '/api/auth/bootstrap' && request.method === 'POST') {
         const existing = await kvGet(env, 'meta:auth', null);
         if (existing?.ownerPinHash) return jsonResponse(request, { error: 'Già inizializzato' }, 409);
@@ -353,7 +842,6 @@ export default {
         const sessionHmacSecret = bufToHex(crypto.getRandomValues(new Uint8Array(32)));
         await kvPut(env, 'meta:auth', { ownerPinHash, guestPinHash, sessionHmacSecret, createdAt: new Date().toISOString() });
         logAudit(env, ctx, 'auth.bootstrap', 'system');
-        logEvent('info', 'bootstrap_completed', { node: env.NODE_NAME });
         return jsonResponse(request, { ok: true, bootstrapped: true });
       }
 
@@ -378,15 +866,15 @@ export default {
         return jsonResponse(request, { ok: true, token, role });
       }
 
-      // Auth gate for remaining /api/*
+      // Auth gate
       const session = await requireAuth(request, env);
       if (!session) return jsonResponse(request, { error: 'Autenticazione richiesta' }, 401);
 
       if (p === '/api/auth/status' && request.method === 'GET') {
-        return jsonResponse(request, { ok: true, role: session.role, node: env.NODE_NAME });
+        return jsonResponse(request, { ok: true, role: session.role, node: env.NODE_NAME, version: VERSION });
       }
 
-      // Admin upload static HUD assets to KV (owner only)
+      // Admin upload static HUD assets (owner only)
       if (p === '/api/admin/upload-asset' && request.method === 'POST') {
         if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
         const b = await request.json().catch(() => ({}));
@@ -397,10 +885,118 @@ export default {
         return jsonResponse(request, { ok: true, path: assetPath, bytes: b.body.length });
       }
 
+      // Admin register PC-Bridge (owner only, AES-GCM encrypted in KV, zero exposure!)
+      if (p === '/api/admin/register-bridge' && request.method === 'POST') {
+        if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
+        const b = await request.json().catch(() => ({}));
+        const rawUrl = String(b.url || '').trim().replace(/\/+$/, '');
+        const secret = String(b.secret || '').trim();
+        const hostname = String(b.hostname || 'PC-SUPER').slice(0, 60);
+        const chk = isBlockedHostname(rawUrl);
+        if (chk.blocked || !rawUrl.startsWith('https://')) return jsonResponse(request, { error: 'URL tunnel non valido (solo HTTPS pubblico)' }, 400);
+        if (secret.length < 24) return jsonResponse(request, { error: 'Secret troppo corto' }, 400);
+        const meta = await kvGet(env, 'meta:auth', null);
+        if (!meta?.sessionHmacSecret) return jsonResponse(request, { error: 'Meta auth mancante' }, 503);
+        const updatedAt = new Date().toISOString();
+        const enc = await encryptJson({ url: rawUrl, secret, hostname, updatedAt }, meta.sessionHmacSecret);
+        await kvPut(env, 'data:pc_bridge_enc', enc);
+        logEvent('info', 'bridge_registered', { hostname, node: env.NODE_NAME });
+        return jsonResponse(request, { ok: true, registered: true, hostname, updatedAt });
+      }
+
+      // Admin sync encrypted Cloud LLM Pool (owner only, counts only returned!)
+      if (p === '/api/admin/sync-llm-pool' && request.method === 'POST') {
+        if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
+        const b = await request.json().catch(() => ({}));
+        const sanitize = (arr, max, prefix) =>
+          (Array.isArray(arr) ? arr : [])
+            .map((k) => String(k || '').trim())
+            .filter((k) => k.length >= 16 && (!prefix || k.startsWith(prefix)))
+            .slice(0, max);
+        const pool = {
+          groq: sanitize(b.groq, 25, 'gsk_'),
+          gemini: sanitize(b.gemini, 4, 'AIza'),
+          openai: sanitize(b.openai, 4, 'sk-'),
+          openrouter: sanitize(b.openrouter, 4, 'sk-or-'),
+          updatedAt: new Date().toISOString(),
+        };
+        const meta = await kvGet(env, 'meta:auth', null);
+        if (!meta?.sessionHmacSecret) return jsonResponse(request, { error: 'Meta auth mancante' }, 503);
+        const enc = await encryptJson(pool, meta.sessionHmacSecret);
+        await kvPut(env, 'meta:llm_pool_enc', enc);
+        const counts = { groq: pool.groq.length, gemini: pool.gemini.length, openai: pool.openai.length, openrouter: pool.openrouter.length };
+        logEvent('info', 'llm_pool_synced', counts);
+        return jsonResponse(request, { ok: true, counts });
+      }
+
+      // Live PC-Bridge Status & Cloud Pool Counts
+      if (p === '/api/bridge/status' && request.method === 'GET') {
+        const [bridgeCfg, pool, pcStats] = await Promise.all([
+          getBridgeConfig(env),
+          getLlmPool(env),
+          callPcBridge(env, '/api/bridge/status', 'GET', null, 3500),
+        ]);
+        return jsonResponse(request, {
+          ok: true,
+          version: VERSION,
+          pcOnline: Boolean(pcStats?.ok),
+          pcStats: pcStats || null,
+          cloudPoolCounts: {
+            groq: pool.groq.length,
+            gemini: pool.gemini.length,
+            openai: pool.openai.length,
+            openrouter: pool.openrouter.length,
+          },
+          bridgeUpdatedAt: bridgeCfg?.updatedAt || null,
+        });
+      }
+
+      // Proxy endpoints to Super-PC (with graceful fallback when PC offline)
+      if (p === '/api/omni/search' && request.method === 'GET') {
+        const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
+        if (!q) return jsonResponse(request, { error: 'q richiesto' }, 400);
+        const pcRes = await callPcBridge(env, '/api/bridge/omni', 'POST', { query: q }, 10000);
+        if (pcRes?.ok) return jsonResponse(request, pcRes);
+        const [facts, neurons, notes] = await Promise.all([
+          kvGet(env, 'data:user_facts', []),
+          kvGet(env, 'data:neurons', []),
+          kvGet(env, 'data:quick_notes', []),
+        ]);
+        const ql = q.toLowerCase();
+        return jsonResponse(request, {
+          ok: true,
+          pcLinked: false,
+          query: q,
+          sources: {
+            facts: facts.filter((f) => `${f.fact_key} ${f.fact_value}`.toLowerCase().includes(ql)).slice(0, 8),
+            neurons: neurons.filter((n) => `${n.label} ${n.summary}`.toLowerCase().includes(ql)).slice(0, 8),
+            notes: notes.filter((n) => `${n.content}`.toLowerCase().includes(ql)).slice(0, 8),
+          },
+        });
+      }
+      if (p === '/api/fleet' && request.method === 'GET') {
+        const pcRes = await callPcBridge(env, '/api/fleet', 'GET', null, 5000);
+        if (pcRes) return jsonResponse(request, { ...pcRes, pcLinked: true });
+        return jsonResponse(request, { ok: false, online: false, pcLinked: false, bots: [], counts: { total: 0, busy: 0, idle: 0 } });
+      }
+      if (p === '/api/fleet/dispatch' && request.method === 'POST') {
+        if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
+        const body = await request.json().catch(() => ({}));
+        const pcRes = await callPcBridge(env, '/api/fleet/dispatch', 'POST', body, 12000);
+        if (pcRes) return jsonResponse(request, { ...pcRes, pcLinked: true });
+        return jsonResponse(request, { ok: false, error: 'Super-PC offline: impossibile raggiungere OpenMausBot :8799' }, 503);
+      }
+      if (p === '/api/bus/send' && request.method === 'POST') {
+        if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
+        const body = await request.json().catch(() => ({}));
+        const pcRes = await callPcBridge(env, '/api/bus/send', 'POST', body, 8000);
+        if (pcRes) return jsonResponse(request, { ...pcRes, pcLinked: true });
+        return jsonResponse(request, { ok: false, error: 'Super-PC offline: impossibile scrivere sul Bus Antigravity' }, 503);
+      }
+
       // Settings
       if (p === '/api/settings' && request.method === 'GET') {
-        const s = await kvGet(env, 'data:settings', { personality: 'ironic', city: 'Milano', voice: 'it-IT-DiegoNeural' });
-        return jsonResponse(request, s);
+        return jsonResponse(request, await kvGet(env, 'data:settings', { personality: 'ironic', city: 'Milano', voice: 'it-IT-DiegoNeural' }));
       }
       if (p === '/api/settings' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
@@ -473,53 +1069,19 @@ export default {
         return jsonResponse(request, { ok: true });
       }
 
-      // Chat
+      // Unified Hybrid Chat (PC-Bridge first → Autonomous Cloud Swarm fallback)
       if (p === '/api/chat' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const userMsg = String(body.message || '').trim().slice(0, 4000);
         if (!userMsg) return jsonResponse(request, { error: 'Messaggio vuoto' }, 400);
-        // MARK II quick note capture
-        const mn = userMsg.match(/^(?:jarvis[,\s]+)?(?:appunta(?:\s+che)?|prendi\s+nota(?:\s+che|\s+di)?|segna(?:\s+nota|\s+che)?|annota(?:\s+che)?)\s+(.{3,})$/i);
-        if (mn) {
-          const content = mn[1].trim();
-          const notes = await kvGet(env, 'data:quick_notes', []);
-          const note = { id: crypto.randomUUID(), title: content.split(/\s+/).slice(0, 5).join(' '), content, source: 'chat', created_at: new Date().toISOString() };
-          notes.unshift(note);
-          await kvPut(env, 'data:quick_notes', notes.slice(0, 120));
-          return jsonResponse(request, { ok: true, intent: 'quick_note', reply: `Appunto salvato nel cloud, Signore: «${content}».`, note, node: env.NODE_NAME, model: 'mark2-notes' });
-        }
-        // MARK II custom commands
-        const m2 = await kvGet(env, 'data:mark2_config', { assistantName: 'JARVIS', customCommands: '', customPersonality: '' });
-        const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
-        let cleanMsg = norm(userMsg);
-        for (const pref of [norm(m2.assistantName), 'jarvis', 'hey jarvis', 'ok jarvis']) {
-          if (pref && cleanMsg.startsWith(pref + ' ')) cleanMsg = cleanMsg.slice(pref.length).trim();
-        }
-        for (const rawLine of String(m2.customCommands || '').split(/\r?\n/)) {
-          const ln = rawLine.trim(); if (!ln || ln.startsWith('#')) continue;
-          const sep = ln.includes('→') ? '→' : (ln.includes('->') ? '->' : null); if (!sep) continue;
-          const [lft, ...rst] = ln.split(sep); const trig = norm(lft); const act = rst.join(sep).trim();
-          if (trig && act && (cleanMsg === trig || cleanMsg.startsWith(trig + ' '))) {
-            const mu = act.match(/^apri\s+(https?:\/\/\S+|[a-z0-9.-]+\.[a-z]{2,}\S*)/i);
-            if (mu) {
-              const target = mu[1].startsWith('http') ? mu[1] : 'https://' + mu[1];
-              return jsonResponse(request, { ok: true, intent: 'open_url', reply: `Apro subito ${target}, Signore.`, action: { type: 'open_url', url: target }, node: env.NODE_NAME, model: 'mark2-command' });
-            }
-            return jsonResponse(request, { ok: true, intent: 'custom_command', reply: act, node: env.NODE_NAME, model: 'mark2-command' });
-          }
-        }
         const engine = String(body.engine || 'auto');
         const settings = await kvGet(env, 'data:settings', { personality: 'ironic' });
         const persKey = body.personality || settings.personality || 'ironic';
-        const m2Addon = (m2.assistantName && m2.assistantName.toLowerCase() !== 'jarvis' ? `\nIl tuo nome ora è ${m2.assistantName}.` : '') +
-          (m2.customPersonality ? '\n' + String(m2.customPersonality).split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n') : '');
-        const system = (PERSONALITIES[persKey] || PERSONALITIES.ironic) + m2Addon + (await buildMemoryContext(env));
-        const aiRes = await callAi(env, [{ role: 'system', content: system }, { role: 'user', content: userMsg }], engine);
-        appendChatMessages(env, ctx, userMsg, aiRes.text, engine, aiRes.model);
-        return jsonResponse(request, { ok: true, reply: aiRes.text, model: aiRes.model, node: env.NODE_NAME });
+        const out = await handleHybridChat(env, ctx, userMsg, engine, persKey);
+        return jsonResponse(request, out);
       }
 
-      // Streaming SSE Chat
+      // Unified Hybrid Streaming SSE Chat
       if (p === '/api/chat/stream' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const userMsg = String(body.message || '').trim().slice(0, 4000);
@@ -527,16 +1089,14 @@ export default {
         const engine = String(body.engine || 'auto');
         const settings = await kvGet(env, 'data:settings', { personality: 'ironic' });
         const persKey = body.personality || settings.personality || 'ironic';
-        const system = (PERSONALITIES[persKey] || PERSONALITIES.ironic) + (await buildMemoryContext(env));
-        const aiRes = await callAi(env, [{ role: 'system', content: system }, { role: 'user', content: userMsg }], engine);
-        appendChatMessages(env, ctx, userMsg, aiRes.text, engine, aiRes.model);
+        const out = await handleHybridChat(env, ctx, userMsg, engine, persKey);
 
         const encoder = new TextEncoder();
-        const text = aiRes.text;
+        const text = String(out.reply || '');
         const stream = new ReadableStream({
           start(controller) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ meta: { model: aiRes.model, node: env.NODE_NAME } })}\n\n`));
-            const chunkSize = 18;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ meta: { model: out.model, node: out.node, pcLinked: Boolean(out.pcLinked), intent: out.intent || 'chat' } })}\n\n`));
+            const chunkSize = 24;
             for (let i = 0; i < text.length; i += chunkSize) {
               controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: text.slice(i, i + chunkSize) })}\n\n`));
             }
@@ -550,65 +1110,54 @@ export default {
         });
       }
 
-      // War Room 3-Agents
+      // War Room 3-Agents (uses Cloud Swarm pool!)
       if (p === '/api/omega/warroom' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const topic = String(body.topic || '').trim().slice(0, 600);
         if (!topic) return jsonResponse(request, { error: 'Argomento mancante' }, 400);
         const roles = [
-          { role: 'Architetto', sys: 'Sei un Architetto Strategico pragmatico. Rispondi in italiano in 2 frasi ad alta leva.' },
-          { role: 'Red Team', sys: 'Sei un Red Team critico e lucido. Evidenzia 2 rischi concreti in italiano in 2 frasi.' },
-          { role: 'Pragmatista', sys: 'Sei un Esecutore ROI-first. Dai le 2 azioni immediate da fare oggi in italiano in 2 frasi.' },
+          { role: 'Architetto', eng: 'groq', sys: 'Sei un Architetto Strategico pragmatico. Rispondi in italiano in 2 frasi ad alta leva.' },
+          { role: 'Red Team', eng: 'qwen', sys: 'Sei un Red Team critico e lucido. Evidenzia 2 rischi concreti in italiano in 2 frasi.' },
+          { role: 'Pragmatista', eng: 'gemini', sys: 'Sei un Esecutore ROI-first. Dai le 2 azioni immediate da fare oggi in italiano in 2 frasi.' },
         ];
-        const agents = await Promise.all(roles.map(async (r) => {
-          const out = await callAi(env, [{ role: 'system', content: r.sys }, { role: 'user', content: topic }], 'fast');
-          return { role: r.role, opinion: out.text };
-        }));
-        const synth = await callAi(env, [
-          { role: 'system', content: 'Sei JARVIS OMEGA. Sintetizza in 3 frasi operative in italiano il dibattito e raccomanda la decisione migliore.' },
-          { role: 'user', content: `Tema: ${topic}\n` + agents.map((a) => `${a.role}: ${a.opinion}`).join('\n') },
-        ], 'auto');
+        const agents = await Promise.all(
+          roles.map(async (r) => {
+            const out = await callCloudSwarmLlm(env, [{ role: 'system', content: r.sys }, { role: 'user', content: topic }], r.eng);
+            return { role: r.role, opinion: out.text, model: out.model };
+          })
+        );
+        const synth = await callCloudSwarmLlm(
+          env,
+          [
+            { role: 'system', content: 'Sei JARVIS OMNISCIENT SWARM. Sintetizza in 3 frasi operative in italiano il dibattito e raccomanda la decisione migliore.' },
+            { role: 'user', content: `Tema: ${topic}\n` + agents.map((a) => `${a.role}: ${a.opinion}`).join('\n') },
+          ],
+          'auto'
+        );
         logAudit(env, ctx, 'omega.warroom', session.role);
         return jsonResponse(request, { ok: true, topic, agents, synthesis: synth.text, model: synth.model });
       }
 
-      // Web Intel Live
+      // Web Intel Live (ANSA RSS + Google News IT + Wikipedia IT)
       if (p === '/api/omega/research' && request.method === 'GET') {
         const q = (url.searchParams.get('q') || '').trim().slice(0, 120);
         if (!q) return jsonResponse(request, { error: 'Query mancante' }, 400);
-        const articles = [];
-        try {
-          const rssRes = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`);
-          const xml = await rssRes.text();
-          const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 5);
-          for (const m of items) {
-            const title = (m[1].match(/<title>([\s\S]*?)<\/title>/)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
-            const link = (m[1].match(/<link>([\s\S]*?)<\/link>/)?.[1] || '').trim();
-            if (title && link) articles.push({ title, url: link, source: 'Google News IT' });
-          }
-        } catch {}
-        let wikiSnippet = '';
-        try {
-          const wRes = await fetch(`https://it.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`, {
-            headers: { 'User-Agent': 'JarvisOmegaCloud/6.0' },
-          });
-          if (wRes.ok) {
-            const w = await wRes.json();
-            if (w.extract) {
-              wikiSnippet = w.extract.slice(0, 320);
-              if (w.content_urls?.desktop?.page) articles.unshift({ title: `Wikipedia: ${w.title}`, url: w.content_urls.desktop.page, source: 'Wikipedia IT' });
-            }
-          }
-        } catch {}
+        const wi = await fetchWebIntelCloud(q);
         let summary = '';
-        if (articles.length) {
-          const out = await callAi(env, [
-            { role: 'system', content: 'Riassumi in 2 frasi chiare in italiano cosa emerge dalle fonti fornite.' },
-            { role: 'user', content: `Query: ${q}\n${wikiSnippet}\nTitoli: ${articles.map((a) => a.title).join(' | ')}` },
-          ], 'fast');
+        if (wi.articles.length || wi.wikiSnippet) {
+          const out = await callCloudSwarmLlm(
+            env,
+            [
+              { role: 'system', content: 'Riassumi in 2-3 frasi chiare in italiano cosa emerge dalle fonti fornite. NON inventare titoli o fatti assenti.' },
+              { role: 'user', content: `Query: ${q}\n${wi.wikiSnippet}\nTitoli: ${wi.articles.map((a) => `[${a.source}] ${a.title}`).join(' | ')}` },
+            ],
+            'groq'
+          );
           summary = out.text;
+        } else {
+          summary = 'Nessun risultato web live trovato per questa ricerca.';
         }
-        return jsonResponse(request, { ok: true, query: q, articles, summary });
+        return jsonResponse(request, { ok: true, query: q, articles: wi.articles, summary });
       }
 
       // SSRF-Shield URL Reader
@@ -616,28 +1165,22 @@ export default {
         const body = await request.json().catch(() => ({}));
         const chk = isBlockedHostname(String(body.url || '').trim());
         if (chk.blocked) return jsonResponse(request, { error: chk.reason }, 400);
-        const r = await fetch(chk.url, { headers: { 'User-Agent': 'JarvisOmegaCloud/6.0' }, redirect: 'manual' });
+        const r = await fetch(chk.url, { headers: { 'User-Agent': 'JarvisOmniscient/9.0' }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
         if (r.status >= 300 && r.status < 400) return jsonResponse(request, { error: 'Redirect disabilitato per sicurezza' }, 400);
         const ct = r.headers.get('Content-Type') || '';
         if (!ct.includes('text') && !ct.includes('json') && !ct.includes('xml')) {
           return jsonResponse(request, { error: 'Tipo contenuto non testuale' }, 400);
         }
-        const reader = r.body?.getReader();
-        let text = '';
-        if (reader) {
-          const dec = new TextDecoder();
-          while (text.length < 24000) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            text += dec.decode(value, { stream: true });
-          }
-          reader.cancel().catch(() => {});
-        }
-        const clean = stripHtml(text).slice(0, 6000);
-        const aiOut = await callAi(env, [
-          { role: 'system', content: 'Riassumi la pagina in 3 punti essenziali in italiano.' },
-          { role: 'user', content: clean },
-        ], 'fast');
+        const raw = await readTextBounded(r, 32000);
+        const clean = stripHtml(raw).slice(0, 6000);
+        const aiOut = await callCloudSwarmLlm(
+          env,
+          [
+            { role: 'system', content: 'Riassumi la pagina in 3 punti essenziali in italiano basandoti solo sul testo fornito.' },
+            { role: 'user', content: clean },
+          ],
+          'groq'
+        );
         return jsonResponse(request, { ok: true, url: chk.url, summary: aiOut.text, excerpt: clean.slice(0, 280) });
       }
 
@@ -722,7 +1265,7 @@ export default {
         return jsonResponse(request, { ok: true, id });
       }
 
-      // PC -> Cloud Sync (owner only)
+      // PC -> Cloud Sync (owner only, incl. PRIVATE mirco_dossier)
       if (p === '/api/sync/push' && request.method === 'POST') {
         if (session.role !== 'owner') return jsonResponse(request, { error: 'Solo owner' }, 403);
         const b = await request.json().catch(() => ({}));
@@ -751,13 +1294,17 @@ export default {
           await kvPut(env, 'data:mark2_config', b.mark2_config);
           applied += 1;
         }
+        if (typeof b.mirco_dossier === 'string' && b.mirco_dossier.trim()) {
+          await kvPut(env, 'data:mirco_dossier', b.mirco_dossier.slice(0, 12000));
+          applied += 1;
+        }
         logAudit(env, ctx, 'sync.push', 'owner');
         return jsonResponse(request, { ok: true, applied });
       }
 
       return jsonResponse(request, { error: 'Endpoint non trovato' }, 404);
     } catch (err) {
-      logEvent('error', 'worker_exception', { path: p, err: String(err?.message || err) });
+      logEvent('error', 'worker_exception', { path: p, err: String(err?.message || err).slice(0, 140) });
       return jsonResponse(request, { error: 'Errore interno del nodo cloud' }, 500);
     }
   },
