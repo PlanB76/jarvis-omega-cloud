@@ -28,6 +28,9 @@ if (Test-Path (Join-Path $localDir 'NEURALOG-Assistant.apk')) {
 if (Test-Path (Join-Path $localDir 'NEURALOG-v28.apk')) {
   $files += 'NEURALOG-v28.apk'
 }
+if (Test-Path (Join-Path $localDir 'NEURALOG-v29-SAFE.apk')) {
+  $files += 'NEURALOG-v29-SAFE.apk'
+}
 
 $cred = New-Object System.Net.NetworkCredential($ftpUser, $ftpPass)
 

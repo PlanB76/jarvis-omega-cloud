@@ -1590,7 +1590,7 @@
           ? 'Modalità Super PWA iOS: apre le app native tramite URL schemes Apple.'
           : 'Modalità Super PWA Android: apre le app native via intent://. Per Accessibilità 360° e lettura notifiche installa anche l\'APK nativa.';
         if (plat === 'android') {
-          addActionBtn('📲 Scarica APK 360°', () => window.NeuralogDevice.openDeepLink('./NEURALOG-Assistant.apk'));
+          addActionBtn('📲 Scarica APK 360°', () => window.NeuralogDevice.openDeepLink('./NEURALOG-v29-SAFE.apk'));
         } else {
           addActionBtn('⚡ Apri Comandi Rapidi', () => window.NeuralogDevice.openDeepLink('shortcuts://'));
         }
