@@ -493,15 +493,19 @@
             const item = audioQueue.shift();
             const td = await item.p;
             if (gen !== queueGen) break;
+            const maxMs = Math.min(18000, Math.max(4500, String(item.text || '').length * 95));
             await new Promise((resolve) => {
+              let settled = false;
+              const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; resolve(); };
+              const wd = setTimeout(done, maxMs);
               if (td?.ok && td.audioUrl) {
                 const audio = new Audio(td.audioUrl);
                 currentAudioEl = audio;
-                audio.onended = () => { currentAudioEl = null; resolve(); };
-                audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, resolve); };
-                audio.play().catch(() => speakBrowserFemale(item.text, resolve));
+                audio.onended = done;
+                audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, done); };
+                audio.play().catch(() => speakBrowserFemale(item.text, done));
               } else {
-                speakBrowserFemale(item.text, resolve);
+                speakBrowserFemale(item.text, done);
               }
             });
           }
@@ -510,8 +514,14 @@
             playingQueue = false;
             isSpeaking = false;
             clearInterval(speakingSimTimer);
+            restoreIdleOrListeningStatus();
           }
         }
+      }
+
+      function restoreIdleOrListeningStatus() {
+        if (voiceH24Active) setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
+        else setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
       }
 
       function startSpeakingPulse() {
@@ -525,6 +535,7 @@
       function speakReply(text, audioUrl, audioBase64, audioMime) {
         return new Promise((resolve) => {
           stopSpeaking();
+          const myGen = queueGen;
           const clean = String(text || '')
             .replace(/https?:\/\/\S+/g, '')
             .replace(/[*#_`>~]/g, '')
@@ -536,11 +547,21 @@
           setStatus('◉ NEURALOG PARLA', 'speaking');
           startSpeakingPulse();
 
+          let settled = false;
+          const maxMs = Math.min(18000, Math.max(4500, clean.length * 95));
           const finish = () => {
-            isSpeaking = false;
-            clearInterval(speakingSimTimer);
+            if (settled) return;
+            settled = true;
+            clearTimeout(wd);
+            if (myGen === queueGen) {
+              isSpeaking = false;
+              currentAudioEl = null;
+              clearInterval(speakingSimTimer);
+              restoreIdleOrListeningStatus();
+            }
             resolve();
           };
+          const wd = setTimeout(finish, maxMs);
 
           const playSrc = audioUrl || (audioBase64 ? `data:${audioMime || 'audio/mpeg'};base64,${audioBase64}` : null);
           if (playSrc) {
@@ -589,10 +610,82 @@
         window.speechSynthesis.onvoiceschanged = () => { pickNaturalFemaleItalianVoice(); };
       }
 
+      // v18.0 Multi-Wake-Word Ambient Parser (Hey Jarvis / Neuralog / Edith / Thor / Ultron / Friday / Karen / Jocasta / Siri / Alexa / Google)
+      const WAKE_PREF_KEY = 'neuralog_wake_only';
+      let wakeWordOnly = localStorage.getItem(WAKE_PREF_KEY) === 'on';
+      let wakeWindowUntil = 0;
+
+      function parseWakeWordCommand(transcript) {
+        const raw = String(transcript || '').trim();
+        const m = raw.match(/^(?:(?:hey|ehi|ok|okay|ciao)\s+)?(jarvis|neuralog|edith|e\.?d\.?i\.?t\.?h\.?|thor|ultron|friday|f\.?r\.?i\.?d\.?a\.?y\.?|karen|jocasta|siri|alexa|google)[,:\s]*(.*)$/i);
+        if (!m) return { matched: false, text: raw, persona: null };
+        const w = m[1].toLowerCase().replace(/\./g, '');
+        const persona = (w === 'edith') ? 'edith'
+          : (w === 'thor' || w === 'ultron') ? 'ultron'
+          : (w === 'friday') ? 'friday'
+          : (w === 'karen') ? 'karen'
+          : (w === 'jocasta') ? 'jocasta'
+          : (w === 'jarvis' || w === 'neuralog') ? 'neuralog'
+          : null;
+        return { matched: true, wake: w, persona, text: (m[2] || '').trim() };
+      }
+
       async function sendQuery(text, fromVoice = false) {
-        const msg = String(text || '').trim();
-        if (!msg || isBusy) return;
+        let msg = String(text || '').trim();
+        if (!msg) return;
         unlockAudio();
+        // Always interrupt current speech immediately so typing/new commands never get ignored!
+        stopSpeaking();
+
+        const lowMsg = msg.toLowerCase();
+        if (/^(solo\s+wake\s*word|modalit[aà]\s+wake\s*word)/i.test(lowMsg)) {
+          wakeWordOnly = true;
+          localStorage.setItem(WAKE_PREF_KEY, 'on');
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = 'Modalità Multi-Wake-Word attivata: rispondo quando dici "Hey Jarvis", "Hey Edith", "Hey Thor", "Hey Siri", "Hey Alexa" o "Hey Google".';
+          if (!chatMuted) speakReply($('replyText').textContent, null, null, null);
+          return;
+        }
+        if (/^(ascolto\s+libero|disattiva\s+wake\s*word)/i.test(lowMsg)) {
+          wakeWordOnly = false;
+          localStorage.setItem(WAKE_PREF_KEY, 'off');
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = 'Ascolto libero riattivato: eseguo subito ogni frase vocale.';
+          if (!chatMuted) speakReply($('replyText').textContent, null, null, null);
+          return;
+        }
+
+        // Check wake word prefix (always allows "Hey Edith ...", "Hey Thor ...", etc.)
+        const ww = parseWakeWordCommand(msg);
+        if (ww.matched) {
+          wakeWindowUntil = Date.now() + 12000;
+          if (ww.persona && core?.setPersona) {
+            core.setPersona(ww.persona);
+            try {
+              const pApi = IS_LOCAL ? '/api/super/persona' : null;
+              if (pApi) fetch(pApi, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ persona: ww.persona }) }).catch(() => {});
+            } catch {}
+          }
+          if (!ww.text) {
+            core?.pulseBurst();
+            const ack = ww.persona === 'edith' ? 'E.D.I.T.H. in linea, dimmi.'
+              : ww.persona === 'ultron' ? 'Modalità Thor attiva. Dimmi la missione.'
+              : 'Dimmi pure, Mirco.';
+            setChatOpen(true);
+            $('replyText').classList.remove('placeholder');
+            $('replyText').textContent = ack;
+            if (!chatMuted) speakReply(ack, null, null, null);
+            return;
+          }
+          msg = ww.text;
+        } else if (fromVoice && wakeWordOnly && Date.now() > wakeWindowUntil) {
+          // Ambient wake-word-only mode: ignore chatter until wake word is spoken
+          return;
+        }
+
+        if (isBusy) return;
         isBusy = true;
 
         if (recognition) { try { recognition.abort(); } catch {} }
@@ -629,6 +722,7 @@
                 sRow.appendChild(a);
               }
               if (!chatMuted) {
+                isBusy = false;
                 let aUrl = null;
                 if (IS_LOCAL) {
                   try {
@@ -636,7 +730,7 @@
                     if (tr.ok) { const td = await tr.json(); if (td?.ok && td.audioUrl) aUrl = td.audioUrl; }
                   } catch {}
                 }
-                await speakReply(devRes.reply, aUrl, null, null);
+                speakReply(devRes.reply, aUrl, null, null);
               }
               return;
             }
@@ -954,6 +1048,27 @@
         checkConnectionStatus();
         syncActivePersona();
         autoArmListening();
+      }
+
+      // v18.0 Live Proactive Alert Hub SSE Receiver (local PC)
+      if (IS_LOCAL && typeof EventSource !== 'undefined') {
+        try {
+          const es = new EventSource('/api/hud/stream');
+          es.addEventListener('neuralog_alert', (ev) => {
+            try {
+              const al = JSON.parse(ev.data || '{}');
+              if (!al?.title) return;
+              core?.pulseBurst();
+              setStatus(`⚠ ${al.title.slice(0, 42)}`, 'osint');
+              if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                new Notification(`NEURALOG · ${(al.category || 'ALERT').toUpperCase()}`, { body: al.message || al.title, icon: './icon-192.png' });
+              }
+              if (!chatMuted && !isSpeaking && !isBusy && al.severity === 'high') {
+                speakReply(`Attenzione Mirco. ${al.title}. ${al.message || ''}`, null, null, null);
+              }
+            } catch {}
+          });
+        } catch {}
       }
       setInterval(() => { if (IS_LOCAL || token) checkConnectionStatus(); }, 45000);
     })();
