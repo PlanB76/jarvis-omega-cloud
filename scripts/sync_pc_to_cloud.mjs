@@ -76,24 +76,28 @@ async function main() {
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
 
-  // 5. Upload 21 static Super PWA assets (incl. neuralog_voice_engine.js, neuralog_device_bridge.js & PNG icons) into shared KV
-  const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png'];
-  let uploadedAssets = 0;
-  for (const f of files) {
-    const ext = path.extname(f).toLowerCase();
-    const isBin = ext === '.png';
-    const body = isBin
-      ? fs.readFileSync(path.join(PUBLIC_DIR, f)).toString('base64')
-      : fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
-    const uRes = await fetch(`${PRIMARY_URL}/api/admin/upload-asset`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ path: `/${f}`, type: MIME[ext] || 'text/plain; charset=utf-8', body, base64: isBin }),
-    });
-    if (!uRes.ok) throw new Error(`Upload asset /${f} fallito: HTTP ${uRes.status}`);
-    uploadedAssets++;
+  // 5. Upload 21 static Super PWA assets into shared KV only when SYNC_ASSETS=1 (saves daily KV writes)
+  if (process.env.SYNC_ASSETS === '1') {
+    const files = ['index.html', 'telefono.html', 'pocket.html', 'ncm.html', 'console.html', 'neuralog_core3d.js', 'neuralog_device_bridge.js', 'neuralog_voice_engine.js', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg', 'icon-192.png', 'icon-512.png'];
+    let uploadedAssets = 0;
+    for (const f of files) {
+      const ext = path.extname(f).toLowerCase();
+      const isBin = ext === '.png';
+      const body = isBin
+        ? fs.readFileSync(path.join(PUBLIC_DIR, f)).toString('base64')
+        : fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
+      const uRes = await fetch(`${PRIMARY_URL}/api/admin/upload-asset`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ path: `/${f}`, type: MIME[ext] || 'text/plain; charset=utf-8', body, base64: isBin }),
+      });
+      if (!uRes.ok) throw new Error(`Upload asset /${f} fallito: HTTP ${uRes.status}`);
+      uploadedAssets++;
+    }
+    console.log('UPLOADED_KV_ASSETS:', uploadedAssets);
+  } else {
+    console.log('UPLOADED_KV_ASSETS: SKIPPED (set SYNC_ASSETS=1 to upload)');
   }
-  console.log('UPLOADED_KV_ASSETS:', uploadedAssets);
 
   // 6. Sync PC data -> Cloud KV (incl. quick_notes, mark2_config & PRIVATE mirco_dossier)
   const user_facts = db.prepare('SELECT id, category, fact_key, fact_value, confidence, updated_at FROM user_facts').all();
@@ -130,7 +134,7 @@ async function main() {
       const secretNameRx = /(secret|password|passwd|credential|apikey|api_key|token|env\.bak|private_key)/i;
       drive_index_compact = (Array.isArray(gd.items) ? gd.items : [])
         .filter((it) => it?.name && !secretNameRx.test(String(it.name)))
-        .slice(0, 450)
+        .slice(0, 1200)
         .map((it) => ({
           name: String(it.name).slice(0, 120),
           mimeType: String(it.mimeType || '').slice(0, 60),
@@ -152,14 +156,24 @@ async function main() {
     ncm_model_snapshot = buildPublicNcmModelSnapshot();
   } catch {}
 
+  let learned_knowledge = [];
+  try {
+    learned_knowledge = db.prepare('SELECT dedup_key, source_type, topic, fact_text, source_url, source_label, confidence, updated_at FROM learned_knowledge ORDER BY id DESC LIMIT 200').all();
+  } catch {}
+
+  let sot_registry = [];
+  try {
+    sot_registry = db.prepare('SELECT topic_key, topic, origin, canonical_truth, consensus_score, sources_count, sources_json, updated_at FROM sot_registry ORDER BY id DESC LIMIT 100').all();
+  } catch {}
+
   const sRes = await fetch(`${PRIMARY_URL}/api/sync/push`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config, mirco_dossier, super_jarvis_doctrine, drive_index_compact, ncm_model_snapshot }),
+    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config, mirco_dossier, super_jarvis_doctrine, drive_index_compact, ncm_model_snapshot, learned_knowledge, sot_registry }),
   });
   const sData = await sRes.json();
   console.log('SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'COUNTS:', JSON.stringify({
-    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length, doctrineChars: super_jarvis_doctrine.length, driveItems: drive_index_compact.length, ncmSnap: Boolean(ncm_model_snapshot),
+    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length, doctrineChars: super_jarvis_doctrine.length, driveItems: drive_index_compact.length, ncmSnap: Boolean(ncm_model_snapshot), learned: learned_knowledge.length, sot: sot_registry.length,
   }));
 
   // 6b. Securely sync rotating Cloud LLM Pool (AES-GCM encrypted in KV, ZERO keys printed!)
