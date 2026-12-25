@@ -91,7 +91,7 @@ async function main() {
   }
   console.log('UPLOADED_KV_ASSETS:', uploadedAssets);
 
-  // 6. Sync PC data -> Cloud KV (incl. quick_notes & mark2_config)
+  // 6. Sync PC data -> Cloud KV (incl. quick_notes, mark2_config & PRIVATE mirco_dossier)
   const user_facts = db.prepare('SELECT id, category, fact_key, fact_value, confidence, updated_at FROM user_facts').all();
   const neurons = db.prepare('SELECT id, category, label, summary, source, created_at FROM neurons ORDER BY id DESC LIMIT 60').all();
   const agenda_events = db.prepare('SELECT id, title, event_date, event_time, tag, created_at FROM agenda_events').all()
@@ -99,6 +99,11 @@ async function main() {
   const crm_leads = db.prepare('SELECT id, name, project, stage, est_value, notes FROM crm_leads').all();
   let quick_notes = [];
   try { quick_notes = db.prepare('SELECT id, title, content, source, created_at FROM quick_notes ORDER BY id DESC LIMIT 60').all(); } catch {}
+  let mirco_dossier = '';
+  try {
+    const dp = 'B:\\ai-brain-core\\jarvis\\mirco_master_dossier.md';
+    if (fs.existsSync(dp)) mirco_dossier = fs.readFileSync(dp, 'utf8');
+  } catch {}
   let mark2_config = null;
   try {
     const comandi = fs.existsSync('B:\\ai-brain-core\\jarvis\\personalizza\\comandi.txt') ? fs.readFileSync('B:\\ai-brain-core\\jarvis\\personalizza\\comandi.txt', 'utf8') : '';
@@ -116,11 +121,11 @@ async function main() {
   const sRes = await fetch(`${PRIMARY_URL}/api/sync/push`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config }),
+    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config, mirco_dossier }),
   });
   const sData = await sRes.json();
   console.log('SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'COUNTS:', JSON.stringify({
-    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config),
+    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config), dossierChars: mirco_dossier.length,
   }));
 
   // 7. Live E2E Tests
