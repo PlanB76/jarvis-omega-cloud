@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
-  <title>JARVIS OMNISCIENT SWARM v9.0 — Telefono</title>
+  <title>JARVIS NCM-SWARM v10.0 — Telefono</title>
   <style>
     :root{--c1:#f0aa46;--rgb1:240,170,70;--ink:#f5efe2;--dim:#9fb4c7;--ok:#35f2a0;--warn:#ffb347;--err:#ff5c5c;--bg:#02060c;--bg2:#0e1726;--vetro:rgba(8,22,38,.74);--bordo:rgba(240,170,70,.32);color-scheme:dark}
     *{box-sizing:border-box}
@@ -85,13 +85,15 @@
   </form>
   <div style="display:flex;gap:6px;margin:-8px 0 12px;align-items:center;justify-content:center;flex-wrap:wrap">
     <select id="selPhoneEngine" style="padding:5px 8px;border-radius:8px;border:1px solid var(--bordo);background:rgba(0,0,0,.55);color:var(--ink);font-size:12px">
-      <option value="auto">⚡ Swarm Auto (PC+66 Groq+Cloud)</option>
+      <option value="auto">⚡ Swarm Auto (PC+Groq+NVIDIA)</option>
       <option value="groq">Groq GPT-OSS-120B</option>
+      <option value="nvidia">🟢 NVIDIA Nemotron 120B</option>
       <option value="qwen">Qwen 3.8</option>
-      <option value="gemini">Gemini 2.5 Flash</option>
+      <option value="gemini">Gemini 2.5 / 3.5 Flash</option>
       <option value="chatgpt">ChatGPT (GPT-4o)</option>
-      <option value="jury">⚖️ Giuria 3-LLM</option>
+      <option value="jury">⚖️ Giuria 4-LLM</option>
       <option value="mausbot">🤖 OpenMausBot 24</option>
+      <option value="opencode">💻 OpenCode Bus</option>
       <option value="antigravity">🚀 Antigravity Bus</option>
       <option value="workers-ai">☁️ Cloudflare Llama 70B</option>
     </select>

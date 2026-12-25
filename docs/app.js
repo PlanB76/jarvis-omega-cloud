@@ -323,7 +323,7 @@
         if (stMb) { stMb.textContent = 'OFFLINE'; stMb.className = 'svc-pill err'; }
       }
       if (stPl && d.cloudPoolCounts) {
-        const tot = (d.cloudPoolCounts.groq || 0) + (d.cloudPoolCounts.gemini || 0) + (d.cloudPoolCounts.openai || 0) + (d.cloudPoolCounts.openrouter || 0);
+        const tot = (d.cloudPoolCounts.groq || 0) + (d.cloudPoolCounts.nvidia || 0) + (d.cloudPoolCounts.gemini || 0) + (d.cloudPoolCounts.openai || 0) + (d.cloudPoolCounts.openrouter || 0);
         stPl.textContent = `${tot} KEY`;
         stPl.className = tot > 0 ? 'svc-pill ok' : 'svc-pill warn';
       }

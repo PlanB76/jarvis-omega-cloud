@@ -10,7 +10,7 @@
  * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
  * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '9.0-omniscient-cloud';
+const VERSION = '10.0-ncm-swarm-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -455,14 +455,38 @@ async function getLlmPool(env) {
     kvGet(env, 'meta:auth', null),
     kvGet(env, 'meta:llm_pool_enc', null),
   ]);
-  if (!meta?.sessionHmacSecret || !enc) return { groq: [], gemini: [], openai: [], openrouter: [] };
+  if (!meta?.sessionHmacSecret || !enc) return { groq: [], nvidia: [], gemini: [], openai: [], openrouter: [] };
   const dec = await decryptJson(enc, meta.sessionHmacSecret);
   return {
     groq: Array.isArray(dec?.groq) ? dec.groq : [],
+    nvidia: Array.isArray(dec?.nvidia) ? dec.nvidia : [],
     gemini: Array.isArray(dec?.gemini) ? dec.gemini : [],
     openai: Array.isArray(dec?.openai) ? dec.openai : [],
     openrouter: Array.isArray(dec?.openrouter) ? dec.openrouter : [],
   };
+}
+
+async function callNvidiaPool(keys, messages, maxTokens = 1400) {
+  if (!keys.length) return null;
+  const models = ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+  for (const apiKey of keys.slice(0, 2)) {
+    for (const model of models) {
+      try {
+        const r = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, messages, max_tokens: Math.max(maxTokens, 512), temperature: 0.5 }),
+          signal: AbortSignal.timeout(18000),
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const ch = j?.choices?.[0]?.message;
+        const txt = String(ch?.content || ch?.reasoning_content || ch?.reasoning || '').trim();
+        if (txt) return { text: txt, model: `nvidia/${j.model || model}` };
+      } catch {}
+    }
+  }
+  return null;
 }
 
 async function callGroqPool(keys, model, messages, maxTokens = 1400) {
@@ -499,20 +523,34 @@ async function callGeminiPool(keys, messages, maxTokens = 1200) {
     }));
   for (const apiKey of keys.slice(0, 3)) {
     try {
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          ...(sysMsg ? { systemInstruction: { parts: [{ text: sysMsg }] } } : {}),
-          contents,
-          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.5 },
-        }),
-        signal: AbortSignal.timeout(16000),
-      });
-      if (!r.ok) continue;
-      const j = await r.json();
-      const txt = String(j?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (txt) return { text: txt, model: 'gemini/gemini-2.5-flash' };
+      if (apiKey.startsWith('AQ.')) {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: 'gemini-3.5-flash-lite', messages, max_tokens: Math.max(maxTokens, 512), temperature: 0.5 }),
+          signal: AbortSignal.timeout(16000),
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const ch = j?.choices?.[0]?.message;
+        const txt = String(ch?.content || ch?.reasoning_content || '').trim();
+        if (txt) return { text: txt, model: 'gemini/gemini-3.5-flash-lite' };
+      } else {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            ...(sysMsg ? { systemInstruction: { parts: [{ text: sysMsg }] } } : {}),
+            contents,
+            generationConfig: { maxOutputTokens: maxTokens, temperature: 0.5 },
+          }),
+          signal: AbortSignal.timeout(16000),
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const txt = String(j?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (txt) return { text: txt, model: 'gemini/gemini-2.5-flash' };
+      }
     } catch {}
   }
   return null;
@@ -567,30 +605,36 @@ async function callCloudSwarmLlm(env, messages, engineKey = 'auto') {
       { role: 'system', content: `${jurySys}\nRispondi in italiano in max 2-3 frasi dense.` },
       { role: 'user', content: lastUser },
     ];
-    const [g1, g2, g3] = await Promise.allSettled([
+    const [g1, g2, g3, g4] = await Promise.allSettled([
       callGroqPool(groqKeys, 'openai/gpt-oss-120b', jMsgs, 380),
+      callNvidiaPool(pool.nvidia, jMsgs, 512),
       callGroqPool(groqKeys, 'qwen/qwen3.8-27b', jMsgs, 380),
-      callGeminiPool(pool.gemini, jMsgs, 380),
+      callGeminiPool(pool.gemini, jMsgs, 512),
     ]);
     const valid = [
       g1.status === 'fulfilled' && g1.value ? { name: 'Groq 120B', ...g1.value } : null,
-      g2.status === 'fulfilled' && g2.value ? { name: 'Qwen 3.8', ...g2.value } : null,
-      g3.status === 'fulfilled' && g3.value ? { name: 'Gemini 2.5', ...g3.value } : null,
+      g2.status === 'fulfilled' && g2.value ? { name: 'NVIDIA Nemotron 120B', ...g2.value } : null,
+      g3.status === 'fulfilled' && g3.value ? { name: 'Qwen 3.8', ...g3.value } : null,
+      g4.status === 'fulfilled' && g4.value ? { name: 'Gemini 3.5', ...g4.value } : null,
     ].filter(Boolean);
     if (valid.length) {
       const synth = await callWorkersAi(
         env,
         [
-          { role: 'system', content: 'Sei JARVIS, presidente della Giuria 3-LLM. Sintetizza un verdetto unico, preciso e concreto in italiano.' },
+          { role: 'system', content: 'Sei JARVIS, presidente della Giuria 4-LLM. Sintetizza un verdetto unico, preciso e concreto in italiano.' },
           { role: 'user', content: `Domanda: "${lastUser}"\nPareri:\n` + valid.map((v) => `- ${v.name}: ${v.text}`).join('\n') },
         ],
         'auto',
         900
       );
-      return { text: synth.text, model: `cloud-jury(${valid.length}/3)` };
+      return { text: synth.text, model: `cloud-jury(${valid.length}/4)` };
     }
   }
 
+  if (eng === 'nvidia') {
+    const r = await callNvidiaPool(pool.nvidia, messages, 1400);
+    if (r) return r;
+  }
   if (eng === 'gemini') {
     const r = await callGeminiPool(pool.gemini, messages, 1300);
     if (r) return r;
@@ -607,6 +651,8 @@ async function callCloudSwarmLlm(env, messages, engineKey = 'auto') {
   if (eng === 'groq' || eng === 'auto') {
     const r = await callGroqPool(groqKeys, 'openai/gpt-oss-120b', messages, 1400);
     if (r) return r;
+    const nv = await callNvidiaPool(pool.nvidia, messages, 1400);
+    if (nv) return nv;
     const gem = await callGeminiPool(pool.gemini, messages, 1300);
     if (gem) return gem;
     const oai = await callOpenAiPool(pool.openai, messages, 1300);
@@ -915,7 +961,8 @@ export default {
             .slice(0, max);
         const pool = {
           groq: sanitize(b.groq, 25, 'gsk_'),
-          gemini: sanitize(b.gemini, 4, 'AIza'),
+          nvidia: sanitize(b.nvidia, 4, 'nvapi-'),
+          gemini: (Array.isArray(b.gemini) ? b.gemini : []).map((k) => String(k || '').trim()).filter((k) => k.length >= 20 && (k.startsWith('AIza') || k.startsWith('AQ.'))).slice(0, 4),
           openai: sanitize(b.openai, 4, 'sk-'),
           openrouter: sanitize(b.openrouter, 4, 'sk-or-'),
           updatedAt: new Date().toISOString(),
@@ -924,7 +971,7 @@ export default {
         if (!meta?.sessionHmacSecret) return jsonResponse(request, { error: 'Meta auth mancante' }, 503);
         const enc = await encryptJson(pool, meta.sessionHmacSecret);
         await kvPut(env, 'meta:llm_pool_enc', enc);
-        const counts = { groq: pool.groq.length, gemini: pool.gemini.length, openai: pool.openai.length, openrouter: pool.openrouter.length };
+        const counts = { groq: pool.groq.length, nvidia: pool.nvidia.length, gemini: pool.gemini.length, openai: pool.openai.length, openrouter: pool.openrouter.length };
         logEvent('info', 'llm_pool_synced', counts);
         return jsonResponse(request, { ok: true, counts });
       }
@@ -943,6 +990,7 @@ export default {
           pcStats: pcStats || null,
           cloudPoolCounts: {
             groq: pool.groq.length,
+            nvidia: pool.nvidia.length,
             gemini: pool.gemini.length,
             openai: pool.openai.length,
             openrouter: pool.openrouter.length,

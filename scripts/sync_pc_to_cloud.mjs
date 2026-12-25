@@ -130,9 +130,22 @@ async function main() {
 
   // 6b. Securely sync rotating Cloud LLM Pool (AES-GCM encrypted in KV, ZERO keys printed!)
   const vaultPath = 'B:\\ai-brain-core\\vault\\ALL_SECRET.ENV';
+  const healthPath = 'B:\\ai-brain-core\\vault\\KEYS_HEALTH.json';
   if (fs.existsSync(vaultPath)) {
+    const activeNames = new Set();
+    if (fs.existsSync(healthPath)) {
+      try {
+        const kh = JSON.parse(fs.readFileSync(healthPath, 'utf8'));
+        for (const k of (kh.keys || [])) {
+          if (k.active && k.name) activeNames.add(k.name);
+        }
+      } catch {}
+    }
     const rawLines = fs.readFileSync(vaultPath, 'utf8').split(/\r?\n/);
-    const groqSet = new Set();
+    const groqVerified = [];
+    const groqFallback = [];
+    const groqSeen = new Set();
+    const nvidiaSet = new Set();
     const geminiSet = new Set();
     const openaiSet = new Set();
     const openrouterSet = new Set();
@@ -144,13 +157,18 @@ async function main() {
       const k = t.slice(0, eq).trim();
       let v = t.slice(eq + 1).trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-      if (/^GROQ/i.test(k) && v.startsWith('gsk_') && v.length >= 24 && groqSet.size < 20) groqSet.add(v);
-      else if (/^GEMINI.*KEY/i.test(k) && v.startsWith('AIza') && v.length >= 24 && geminiSet.size < 4) geminiSet.add(v);
+      if (/^GROQ/i.test(k) && v.startsWith('gsk_') && v.length >= 24 && !groqSeen.has(v)) {
+        groqSeen.add(v);
+        if (activeNames.has(k)) groqVerified.push(v);
+        else groqFallback.push(v);
+      } else if (/^NVIDIA.*KEY/i.test(k) && v.startsWith('nvapi-') && v.length >= 30 && nvidiaSet.size < 4) nvidiaSet.add(v);
+      else if (/^GEMINI.*KEY/i.test(k) && (v.startsWith('AIza') || v.startsWith('AQ.')) && v.length >= 24 && geminiSet.size < 4) geminiSet.add(v);
       else if (/^OPENAI.*KEY/i.test(k) && v.startsWith('sk-') && !v.startsWith('sk-or-') && v.length >= 24 && openaiSet.size < 4) openaiSet.add(v);
       else if (/^OPENROUTER.*KEY/i.test(k) && v.startsWith('sk-or-') && v.length >= 24 && openrouterSet.size < 4) openrouterSet.add(v);
     }
     const poolPayload = {
-      groq: [...groqSet],
+      groq: [...groqVerified, ...groqFallback].slice(0, 20),
+      nvidia: [...nvidiaSet],
       gemini: [...geminiSet],
       openai: [...openaiSet],
       openrouter: [...openrouterSet],
@@ -161,7 +179,7 @@ async function main() {
       body: JSON.stringify(poolPayload),
     });
     const pData = await pRes.json().catch(() => ({}));
-    console.log('SYNC_LLM_POOL_HTTP:', pRes.status, 'COUNTS:', JSON.stringify(pData.counts || {}));
+    console.log('SYNC_LLM_POOL_HTTP:', pRes.status, 'VERIFIED_GROQ_AVAIL:', groqVerified.length, 'COUNTS:', JSON.stringify(pData.counts || {}));
   } else {
     console.log('SYNC_LLM_POOL_SKIPPED: vault_not_found');
   }
