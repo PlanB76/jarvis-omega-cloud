@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#02040a" />
+  <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
+  <title>NEURALOG · CORTEX 81+ · MYCELIUM 3D</title>
+  <style>
+    :root {
+      --bg: #02040a;
+      --gold: #f0aa46;
+      --cyan: #00e5ff;
+      --violet: #c062e0;
+      --green: #35f2a0;
+      --red: #ff5733;
+      --ink: #f4efe6;
+      --dim: rgba(244, 239, 230, 0.58);
+      --glass: rgba(8, 12, 22, 0.72);
+      --line: rgba(240, 170, 70, 0.24);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+      background: radial-gradient(ellipse 75% 65% at 50% 42%, rgba(0, 229, 255, 0.08), rgba(240, 170, 70, 0.05) 45%, #02040a 80%);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    #brainCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none;
+    }
+    #brainCanvas:active { cursor: grabbing; }
+    header {
+      position: fixed; top: 14px; left: 16px; right: 16px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none;
+    }
+    .brand {
+      pointer-events: auto; display: flex; flex-direction: column; gap: 2px;
+      background: var(--glass); border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; backdrop-filter: blur(12px);
+    }
+    .brand strong { letter-spacing: 0.22em; font-size: 0.78rem; color: var(--gold); }
+    .brand span { font-size: 0.64rem; color: var(--dim); letter-spacing: 0.1em; }
+    .nav-links { pointer-events: auto; display: flex; gap: 8px; }
+    .nav-btn {
+      padding: 8px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+      background: var(--glass); color: var(--ink); text-decoration: none; font-size: 0.68rem;
+      letter-spacing: 0.14em; text-transform: uppercase; backdrop-filter: blur(12px);
+    }
+    .nav-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    #panel {
+      position: fixed; right: 16px; top: 76px; bottom: 82px; width: min(350px, 44vw); z-index: 20;
+      background: var(--glass); border: 1px solid rgba(255,255,255,0.12); border-radius: 18px;
+      padding: 14px; backdrop-filter: blur(14px); display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+    }
+    @media (max-width: 780px) {
+      #panel { left: 12px; right: 12px; top: auto; bottom: 72px; width: auto; max-height: 36dvh; }
+    }
+    .mode-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+    .m-btn {
+      border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.03); color: var(--dim);
+      font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 5px 9px; border-radius: 999px; cursor: pointer;
+    }
+    .m-btn.active { border-color: var(--gold); color: var(--gold); background: rgba(240,170,70,0.14); }
+    #details {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; padding-right: 4px; scrollbar-width: thin;
+    }
+    .item {
+      padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.035); border-left: 3px solid var(--cyan);
+      font-size: 0.74rem; line-height: 1.38;
+    }
+    .item b { display: block; color: var(--ink); margin-bottom: 2px; }
+    .item span { color: var(--dim); font-size: 0.68rem; }
+    #statsBar {
+      display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.62rem; color: var(--cyan); letter-spacing: 0.08em;
+    }
+    #ragForm {
+      position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 25;
+      width: min(760px, calc(100vw - 24px)); display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px 6px 16px; border-radius: 999px; background: var(--glass);
+      border: 1px solid var(--line); backdrop-filter: blur(14px);
+    }
+    #ragInput { flex: 1; background: transparent; border: none; outline: none; color: var(--ink); font-size: 0.9rem; }
+    #ragSend {
+      padding: 9px 16px; border-radius: 999px; border: none; background: linear-gradient(135deg, var(--gold), #ffcf70);
+      color: #090704; font-weight: 800; font-size: 0.72rem; letter-spacing: 0.12em; cursor: pointer;
+    }
+    #ragOut {
+      position: fixed; left: 16px; bottom: 72px; z-index: 20; width: min(460px, calc(100vw - 32px));
+      background: rgba(6, 10, 20, 0.86); border: 1px solid rgba(0,229,255,0.32); border-radius: 14px;
+      padding: 12px 14px; font-size: 0.78rem; line-height: 1.45; display: none; max-height: 220px; overflow-y: auto;
+    }
+    #ragOut .route { color: var(--gold); font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 5px; }
+  </style>
+</head>
+<body>
+  <canvas id="brainCanvas" aria-label="NEURALOG CORTEX MYCELIUM 3D Wireframe Brain"></canvas>
+
+  <header>
+    <div class="brand">
+      <strong>NEURALOG · CORTEX 81+ · MYCELIUM</strong>
+      <span id="subStats">Caricamento modello neuroscientifico &amp; Drive...</span>
+    </div>
+    <nav class="nav-links">
+      <a class="nav-btn" href="./pocket.html">POCKET</a>
+      <a class="nav-btn" href="./index.html">← NUCLEO</a>
+    </nav>
+  </header>
+
+  <aside id="panel">
+    <div class="mode-tabs" role="tablist">
+      <button class="m-btn active" data-tab="triune" type="button">Triune</button>
+      <button class="m-btn" data-tab="lobi" type="button">5 Lobi</button>
+      <button class="m-btn" data-tab="neuro" type="button">7 Neuro</button>
+      <button class="m-btn" data-tab="onde" type="button">5 Onde</button>
+      <button class="m-btn" data-tab="dna" type="button">DNA &amp; Drive</button>
+    </div>
+    <div id="statsBar"></div>
+    <div id="details"></div>
+  </aside>
+
+  <div id="ragOut"><div class="route" id="ragRoute"></div><div id="ragBody"></div></div>
+
+  <form id="ragForm" autocomplete="off">
+    <input id="ragInput" type="text" placeholder="Interroga NCM GraphRAG (Neuralog + Cortex 81+ + Mycelium + Drive)..." />
+    <button id="ragSend" type="submit">GRAPHRAG</button>
+  </form>
+
+  <script src="./config.js"></script>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const CFG = window.JARVIS_CLOUD_CONFIG || null;
+      const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '4200';
+      const token = localStorage.getItem('jarvis_omega_cloud_token') || sessionStorage.getItem('jarvis_omega_cloud_token') || '';
+      const baseEp = (!IS_LOCAL && CFG?.endpoints?.[0]?.url) ? CFG.endpoints[0].url : '';
+      const authHeaders = () => {
+        const h = { 'Content-Type': 'application/json' };
+        if (baseEp && token) h['Authorization'] = `Bearer ${token}`;
+        return h;
+      };
+
+      // ─── Bi-Hemispheric 3D Human Brain Wireframe (Zero CDN, 60fps HiDPI) ───
+      const canvas = $('brainCanvas');
+      const ctx = canvas.getContext('2d');
+      let rotY = 0.55, rotX = 0.16, dragging = false, lx = 0, ly = 0, zoom = 1;
+      let activeTab = 'triune';
+
+      function makeBrainNodes() {
+        const pts = [];
+        // Left & Right cerebral hemispheres with cortical folds
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 120; i++) {
+            const u = (i / 119) * Math.PI;
+            const v = ((i * 2.39996) % (Math.PI * 2));
+            const fold = 1 + 0.065 * Math.sin(u * 6 + v * 4) + 0.04 * Math.cos(u * 9 - v * 5);
+            const sx = Math.abs(Math.sin(u) * Math.cos(v)) * 0.52 * fold;
+            const x = side * (0.14 + sx);
+            const y = Math.cos(u) * 0.62 * fold - 0.05;
+            const z = Math.sin(u) * Math.sin(v) * 0.96 * fold;
+            let region = 'NEOCORTECCIA', col = [251, 140, 32];
+            if (y > 0.12 && z > 0.15) { region = 'FRONTALE'; col = [240, 170, 70]; }
+            else if (y > 0.15 && z <= 0.15 && z > -0.42) { region = 'PARIETALE'; col = [0, 229, 255]; }
+            else if (z <= -0.42) { region = 'OCCIPITALE'; col = [53, 242, 160]; }
+            else if (y <= 0.12 && Math.abs(x) > 0.34) { region = 'TEMPORALE'; col = [192, 98, 224]; }
+            else if (y < 0.06 && Math.abs(x) < 0.34) { region = 'LIMBICO'; col = [192, 98, 224]; }
+            pts.push({ x, y, z, side, region, col, phase: i * 0.37, r: 1.45 });
+          }
+        }
+        // Cerebellum (posterior inferior twin lobes)
+        for (let i = 0; i < 42; i++) {
+          const a = (i / 41) * Math.PI * 2;
+          const ring = (i % 3) * 0.09;
+          const side = i % 2 === 0 ? -1 : 1;
+          pts.push({
+            x: side * (0.18 + Math.cos(a) * (0.18 + ring * 0.5)),
+            y: 0.42 + Math.sin(a) * 0.13 + ring * 0.3,
+            z: -0.58 + Math.sin(a * 2) * 0.14,
+            side, region: 'RETTILIANO', col: [148, 160, 184], phase: i * 0.5, r: 1.35,
+          });
+        }
+        // Brainstem (tronco encefalico)
+        for (let i = 0; i < 20; i++) {
+          const t = i / 19;
+          const a = i * 1.4;
+          pts.push({
+            x: Math.cos(a) * 0.09 * (1 - t * 0.25),
+            y: 0.28 + t * 0.62,
+            z: -0.22 - t * 0.14 + Math.sin(a) * 0.08,
+            side: 0, region: 'RETTILIANO', col: [138, 150, 170], phase: i * 0.7, r: 1.4,
+          });
+        }
+        return pts;
+      }
+
+      const nodes = makeBrainNodes();
+      const edges = [];
+      for (let i = 0; i < nodes.length; i++) {
+        let linked = 0;
+        for (let j = i + 1; j < nodes.length; j++) {
+          if (nodes[i].side * nodes[j].side === -1 && Math.abs(nodes[i].x - nodes[j].x) > 0.34) continue;
+          const dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y, dz = nodes[i].z - nodes[j].z;
+          const d2 = dx*dx + dy*dy + dz*dz;
+          if (d2 < 0.095 && linked < 3) {
+            edges.push({ a: i, b: j });
+            linked++;
+          }
+        }
+      }
+      // Corpus callosum inter-hemispheric bridges
+      for (let i = 0; i < 18; i++) {
+        edges.push({ a: i * 6, b: 120 + i * 6, bridge: true });
+      }
+      const pulses = Array.from({ length: 42 }, (_, k) => ({
+        e: (k * 11) % edges.length, t: Math.random(), s: 0.4 + Math.random() * 0.7,
+      }));
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(300, Math.round(window.innerWidth * dpr));
+        canvas.height = Math.max(300, Math.round(window.innerHeight * dpr));
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        rotY += (e.clientX - lx) * 0.007;
+        rotX = Math.max(-1.0, Math.min(1.0, rotX + (e.clientY - ly) * 0.007));
+        lx = e.clientX; ly = e.clientY;
+      });
+      window.addEventListener('pointerup', () => { dragging = false; });
+      canvas.addEventListener('wheel', (e) => {
+        zoom = Math.max(0.65, Math.min(1.65, zoom - e.deltaY * 0.0008));
+      }, { passive: true });
+
+      function proj(p, cx, cy, R) {
+        const cy1 = Math.cos(rotY), sy1 = Math.sin(rotY);
+        const cx1 = Math.cos(rotX), sx1 = Math.sin(rotX);
+        const x1 = p.x * cy1 + p.z * sy1;
+        const z1 = -p.x * sy1 + p.z * cy1;
+        const y2 = p.y * cx1 - z1 * sx1;
+        const z2 = p.y * sx1 + z1 * cx1;
+        const fov = 3.2;
+        const s = fov / (fov + z2);
+        return { x: cx + x1 * R * s, y: cy + y2 * R * s, z: z2, s };
+      }
+
+      const TAB_COLOR = {
+        triune: [240, 170, 70],
+        lobi: [0, 229, 255],
+        neuro: [192, 98, 224],
+        onde: [53, 242, 160],
+        dna: [255, 118, 24],
+      };
+
+      let last = performance.now();
+      function frame(ts) {
+        const dt = Math.min(0.05, (ts - last) / 1000);
+        last = ts;
+        const t = ts * 0.001;
+        if (!dragging) rotY += dt * 0.22;
+
+        const w = canvas.width, h = canvas.height;
+        const cx = window.innerWidth > 780 ? w * 0.36 : w * 0.5;
+        const cy = window.innerWidth > 780 ? h * 0.48 : h * 0.36;
+        const R = Math.min(w, h) * 0.33 * zoom;
+
+        ctx.clearRect(0, 0, w, h);
+        const accent = TAB_COLOR[activeTab] || TAB_COLOR.triune;
+        const halo = ctx.createRadialGradient(cx, cy, R * 0.08, cx, cy, R * 1.45);
+        halo.addColorStop(0, `rgba(${accent[0]},${accent[1]},${accent[2]},0.16)`);
+        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath(); ctx.arc(cx, cy, R * 1.45, 0, Math.PI * 2); ctx.fill();
+
+        const pNodes = nodes.map((n) => ({ ...proj(n, cx, cy, R), n }));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const e of edges) {
+          const a = pNodes[e.a], b = pNodes[e.b];
+          const d = Math.max(0.08, Math.min(0.85, 0.56 - (a.z + b.z) * 0.25));
+          const c = e.bridge ? [0, 229, 255] : a.n.col;
+          ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${(e.bridge ? 0.30 : 0.16) * d})`;
+          ctx.lineWidth = e.bridge ? 1.25 : 0.9;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        for (const pl of pulses) {
+          pl.t += dt * pl.s;
+          if (pl.t > 1) { pl.t = 0; pl.e = (Math.random() * edges.length) | 0; }
+          const e = edges[pl.e];
+          const a = pNodes[e.a], b = pNodes[e.b];
+          const px = a.x + (b.x - a.x) * pl.t;
+          const py = a.y + (b.y - a.y) * pl.t;
+          ctx.fillStyle = `rgba(255,248,220,0.9)`;
+          ctx.beginPath(); ctx.arc(px, py, 2.2 * a.s, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+
+        for (const p of pNodes.sort((a, b) => b.z - a.z)) {
+          const d = Math.max(0.22, Math.min(1, 0.65 - p.z * 0.34));
+          const pulse = 1 + Math.sin(t * 2.5 + p.n.phase) * 0.18;
+          ctx.fillStyle = `rgba(${p.n.col[0]},${p.n.col[1]},${p.n.col[2]},${0.75 * d})`;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.n.r * p.s * 1.45 * pulse, 0, Math.PI * 2); ctx.fill();
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+
+      // ─── Load Live NCM Model Snapshot ───
+      let model = null;
+      function renderTab(tab) {
+        activeTab = tab;
+        document.querySelectorAll('.m-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+        const box = $('details');
+        box.innerHTML = '';
+        if (!model) return;
+        const addItem = (title, desc, color = '#00e5ff') => {
+          const div = document.createElement('div');
+          div.className = 'item';
+          div.style.borderLeftColor = color;
+          div.innerHTML = `<b></b><span></span>`;
+          div.querySelector('b').textContent = title;
+          div.querySelector('span').textContent = desc;
+          box.appendChild(div);
+        };
+        if (tab === 'triune') {
+          for (const [k, v] of Object.entries(model.triune || {})) addItem(v.label || k, `${v.ruolo} · Moduli: ${(v.moduli || []).slice(0, 6).join(', ')}`, v.colore || '#f0aa46');
+          addItem(model.strato_sapienziale?.label || 'Etica', model.strato_sapienziale?.regola_aurea || '', '#35f2a0');
+        } else if (tab === 'lobi') {
+          for (const [k, v] of Object.entries(model.lobi_corticali || {})) addItem(v.label || k, `${v.ruolo} · ${(v.moduli || []).join(', ')}`, '#00e5ff');
+        } else if (tab === 'neuro') {
+          for (const [k, v] of Object.entries(model.neurotrasmettitori || {})) addItem(k, `${v.ruolo} · Sinapsi: ${v.sinapsi}`, '#c062e0');
+        } else if (tab === 'onde') {
+          for (const [k, v] of Object.entries(model.onde || {})) addItem(`${k} (${v.hz} Hz)`, `${v.stato} · ${v.cadenza_81}`, '#35f2a0');
+        } else if (tab === 'dna') {
+          for (const o of (model.dnaOrgans || [])) addItem(`${o.icon} ${o.label}`, o.role, '#ff7618');
+          for (const a of (model.agents || [])) addItem(`Sub-Agente ${a.name} (${a.organ})`, a.role, '#f0aa46');
+          for (const d of (model.driveOrgans || []).slice(0, 12)) addItem(`Drive · ${d.organ.toUpperCase()}`, d.name, '#00e5ff');
+        }
+      }
+
+      document.querySelectorAll('.m-btn').forEach((b) => b.addEventListener('click', () => renderTab(b.dataset.tab)));
+
+      fetch(`${baseEp}/api/ncm/model`, { headers: authHeaders() })
+        .then((r) => r.json())
+        .then((d) => {
+          model = d;
+          const t = d.totals || {};
+          $('subStats').textContent = `${(t.ssotFiles || 1228210).toLocaleString('it-IT')} file SSOT · ${t.cortexSynapses || 5340} sinapsi · ${d.ossReposCloned || 36} repo OSS MIT/Apache/BSD`;
+          $('statsBar').textContent = `GOAT ${t.goatCouncil || 2118} · Mycelium ${t.myceliumEntities || 11800} · Skills ${t.skillsFts5 || 7880} · Drive NCM ${d.driveNcmCount || 0}`;
+          renderTab('triune');
+        })
+        .catch(() => {
+          $('subStats').textContent = 'Modello locale attivo (offline fallback)';
+        });
+
+      $('ragForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = $('ragInput').value.trim();
+        if (!q) return;
+        $('ragOut').style.display = 'block';
+        $('ragRoute').textContent = 'NEURALOG · CORTEX · MYCELIUM GRAPHRAG...';
+        $('ragBody').textContent = 'Traversal multi-hop in corso...';
+        try {
+          const r = await fetch(`${baseEp}/api/ncm/graphrag`, {
+            method: 'POST', headers: authHeaders(), body: JSON.stringify({ query: q }),
+          });
+          const d = await r.json();
+          const nr = d.neuroRoute || {};
+          $('ragRoute').textContent = `${nr.triune || 'CORTEX'} · ${nr.lobe || ''} · ${nr.neurotransmitter || ''} · Onda ${nr.eegWave || ''}`;
+          $('ragBody').textContent = d.answer || d.contextText || d.error || 'Nessun risultato.';
+        } catch (err) {
+          $('ragBody').textContent = `Errore GraphRAG: ${err.message}`;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

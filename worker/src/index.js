@@ -10,7 +10,7 @@
  * - Grounded Live Web Intel (ANSA RSS + Google News IT + Wikipedia IT, strict anti-hallucination)
  * - Security: PBKDF2-SHA256 PIN hash, HMAC-SHA256 JWT, AES-GCM-256 KV secrets, SSRF shield, zero secret logs.
  */
-const VERSION = '13.0-neuralog-apex-cloud';
+const VERSION = '14.0-neuralog-omega-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -26,6 +26,7 @@ const ALLOWED_ASSETS = new Set([
   '/index.html',
   '/telefono.html',
   '/pocket.html',
+  '/ncm.html',
   '/console.html',
   '/neuralog_core3d.js',
   '/styles.css',

@@ -4,7 +4,7 @@
 Source: https://github.com/AndreaBuzzatti/jarvis  
 Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `personale.js`, `personalizza/` templates & quick-notes UX concept.
 
-## 2. NEURALOG v13.0 APEX — 24 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
+## 2. NEURALOG v14.0 OMEGA SUPREMACY — 36 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
 
 ### Wave 1 (v12.0 — 12 Repositories)
 | Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
@@ -22,7 +22,7 @@ Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `per
 | `yassinehatouf/ultron` | GitLab | `MIT` | https://gitlab.com/yassinehatouf/ultron | Zero-dependency local daemon sandbox allowlist |
 | `mfkr0001/open-ultron` | GitLab | `Apache-2.0` | https://gitlab.com/mfkr0001/open-ultron | GitLab OpenUltron ecosystem reference |
 
-### Wave 2 (v13.0 — 12 Additional Repositories)
+### Wave 2 (v13.0 — 12 Repositories)
 | Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
 |---|---|---|---|---|
 | `NousResearch/hermes-agent` | GitHub | `MIT` | https://github.com/NousResearch/hermes-agent | Self-growing autonomous agent & skill synthesis |
@@ -38,12 +38,28 @@ Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `per
 | `langchain-ai/open_deep_research` | GitHub | `MIT` | https://github.com/langchain-ai/open_deep_research | Multi-step parallel OSINT deep research supervisor |
 | `google-gemini/live-api-web-console` | GitHub | `Apache-2.0` | https://github.com/google-gemini/live-api-web-console | Gemini Multimodal Live duplex WebSocket reference |
 
+### Wave 3 (v14.0 — 12 Repositories)
+| Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
+|---|---|---|---|---|
+| `microsoft/graphrag` | GitHub | `MIT` | https://github.com/microsoft/graphrag | Modular GraphRAG knowledge graph indexing & community reasoning |
+| `vasturiano/3d-force-graph` | GitHub | `MIT` | https://github.com/vasturiano/3d-force-graph | 3D force-directed neural graph visualization architecture |
+| `openai/whisper` | GitHub | `MIT` | https://github.com/openai/whisper | Offline multilingual Speech-to-Text reference |
+| `SYSTRAN/faster-whisper` | GitHub | `MIT` | https://github.com/SYSTRAN/faster-whisper | Low-latency CTranslate2 local Speech-to-Text engine |
+| `snakers4/silero-vad` | GitHub | `MIT` | https://github.com/snakers4/silero-vad | Lightweight Voice Activity Detection for real-time Barge-In |
+| `dscripka/openWakeWord` | GitHub | `Apache-2.0` | https://github.com/dscripka/openWakeWord | Open-source local wake-word detection architecture |
+| `browser-use/browser-use` | GitHub | `MIT` | https://github.com/browser-use/browser-use | Autonomous browser operator agent pattern |
+| `OpenHands/OpenHands` | GitHub | `MIT` | https://github.com/OpenHands/OpenHands | Autonomous AI software engineering agent runtime |
+| `pydantic/pydantic-ai` | GitHub | `MIT` | https://github.com/pydantic/pydantic-ai | Typed structured agent orchestration & tool validation |
+| `crewAIInc/crewAI` | GitHub | `MIT` | https://github.com/crewAIInc/crewAI | Role-based multi-agent crew collaboration pattern |
+| `getzep/graphiti` | GitHub | `Apache-2.0` | https://github.com/getzep/graphiti | Real-time temporal knowledge graph memory for AI agents |
+| `rhasspy/piper` | GitHub | `MIT` | https://github.com/rhasspy/piper | Fast local neural Text-to-Speech engine |
+
 ## Clean-Room Strategy Inspirations (ZERO code copied from non-permissive/AGPL repos)
 - Spencer Ryan — *"building jarvis in your pocket"* (`https://youtube.com/shorts/kC4Ojx1rPSw`): M5Stack ESP32-S3 triple transport redundancy & complexity routing.
-- Eric Tech — *"I Built JARVIS with Gemini Live (You Can Interrupt It)"* (`https://www.youtube.com/watch?v=VOmHhN6hBoQ`): clean-room implementation of real-time barge-in, 5-folder Second Brain, async sub-agent operator & routines. *(Note: `EricTechPro/jarvis` is AGPL-3.0 and was NOT cloned or copied).*
-- Neural Stack — *"Build Your Own Jarvis & Ultron Ai Assistant"* (`https://www.youtube.com/shorts/2NKpA6smfwg`): clean-room opt-in double-clap trigger & welcome routine. *(Note: `hectorg2211/jarvis` has no license and was NOT cloned or copied).*
+- Eric Tech — *"I Built JARVIS with Gemini Live (You Can Interrupt It)"* (`https://www.youtube.com/watch?v=VOmHhN6hBoQ`): clean-room implementation of real-time barge-in, 5-folder Second Brain, async sub-agent operator & routines. *(`EricTechPro/jarvis` is AGPL-3.0, NOT cloned or copied).*
+- Neural Stack — *"Build Your Own Jarvis & Ultron Ai Assistant"* (`https://www.youtube.com/shorts/2NKpA6smfwg`): clean-room opt-in double-clap trigger & welcome routine. *(`hectorg2211/jarvis` has no license, NOT cloned or copied).*
 
 ## License Summaries
-- **MIT License:** Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files to deal in the Software without restriction, including the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, subject to including copyright and permission notices. PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
-- **Apache License 2.0:** Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
-- **BSD 2-Clause License:** Redistribution and use in source and binary forms, with or without modification, are permitted provided that copyright notices and disclaimers are retained. PROVIDED "AS IS", WITHOUT EXPRESS OR IMPLIED WARRANTIES.
+- **MIT License:** Free to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, retaining copyright notice. PROVIDED "AS IS", WITHOUT WARRANTY.
+- **Apache License 2.0:** Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). PROVIDED "AS IS".
+- **BSD 2-Clause License:** Redistribution and use permitted retaining copyright notice and disclaimer. PROVIDED "AS IS".
