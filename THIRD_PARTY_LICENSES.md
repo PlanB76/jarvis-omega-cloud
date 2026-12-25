@@ -4,7 +4,7 @@
 Source: https://github.com/AndreaBuzzatti/jarvis  
 Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `personale.js`, `personalizza/` templates & quick-notes UX concept.
 
-## 2. NEURALOG v14.0 OMEGA SUPREMACY — 36 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
+## 2. NEURALOG v16.0 APEX AUTONOMY — 48 Permissive Open-Source Fusions (MIT / Apache-2.0 / BSD-2-Clause)
 
 ### Wave 1 (v12.0 — 12 Repositories)
 | Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
@@ -53,6 +53,22 @@ Integrated in v7.0: `globo.js`, `globo_dati.json`, `suoni.js`, `casa3d.js`, `per
 | `crewAIInc/crewAI` | GitHub | `MIT` | https://github.com/crewAIInc/crewAI | Role-based multi-agent crew collaboration pattern |
 | `getzep/graphiti` | GitHub | `Apache-2.0` | https://github.com/getzep/graphiti | Real-time temporal knowledge graph memory for AI agents |
 | `rhasspy/piper` | GitHub | `MIT` | https://github.com/rhasspy/piper | Fast local neural Text-to-Speech engine |
+
+### Wave 4 (v16.0 — 12 Repositories, Total 48/48)
+| Repository | Forge | License (SPDX) | URL | Capability / Pattern Fused |
+|---|---|---|---|---|
+| `letta-ai/letta` | GitHub | `Apache-2.0` | https://github.com/letta-ai/letta | OS-like Core/Archival Self-Editing Memory blocks |
+| `langchain-ai/langgraph` | GitHub | `MIT` | https://github.com/langchain-ai/langgraph | Durable Cyclic Agent Workflow Graph & SQLite Checkpoints |
+| `langchain-ai/langmem` | GitHub | `MIT` | https://github.com/langchain-ai/langmem | Semantic + Episodic + Procedural Self-Improving Memory |
+| `a2aproject/A2A` | GitHub | `Apache-2.0` | https://github.com/a2aproject/A2A | Agent-to-Agent open protocol (`/.well-known/agent.json`) |
+| `modelcontextprotocol/servers` | GitHub | `Apache-2.0` | https://github.com/modelcontextprotocol/servers | Official Model Context Protocol tool bridge specification |
+| `block/goose` | GitHub | `Apache-2.0` | https://github.com/block/goose | Autonomous MCP-native multi-step execution loop |
+| `topoteretes/cognee` | GitHub | `Apache-2.0` | https://github.com/topoteretes/cognee | ECL Knowledge Graph Memory Pipeline (Extract-Cognify-Load) |
+| `agno-agi/agno` | GitHub | `Apache-2.0` | https://github.com/agno-agi/agno | High-speed multi-agent runtime & self-reflection scoring |
+| `huggingface/smolagents` | GitHub | `Apache-2.0` | https://github.com/huggingface/smolagents | Code-as-action minimal typed agent reasoning |
+| `mastra-ai/mastra` | GitHub | `Apache-2.0` (core) | https://github.com/mastra-ai/mastra | JS/TS native agent workflows & evaluation architecture |
+| `hexgrad/kokoro` | GitHub | `Apache-2.0` (weights) | https://github.com/hexgrad/kokoro | Ultra-fast 82M neural TTS architecture reference |
+| `activepieces/activepieces` | GitHub | `MIT` (core) | https://github.com/activepieces/activepieces | Event-driven webhook & AI automation routine triggers |
 
 ## Clean-Room Strategy Inspirations (ZERO code copied from non-permissive/AGPL repos)
 - Spencer Ryan — *"building jarvis in your pocket"* (`https://youtube.com/shorts/kC4Ojx1rPSw`): M5Stack ESP32-S3 triple transport redundancy & complexity routing.

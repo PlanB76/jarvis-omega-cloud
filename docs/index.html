@@ -554,43 +554,131 @@
         $('sourcesRow').innerHTML = '';
 
         try {
-          const res = await apiFetch('/api/chat', {
-            method: 'POST',
-            body: JSON.stringify({
-              message: msg,
-              engine: 'auto',
-              voiceOnly: fromVoice,
-              audio: !chatMuted,
-              channel: fromVoice ? 'voice-h24' : 'pwa-chat',
-            }),
-          });
-          const d = await res.json();
-          const reply = d.reply || 'Nessuna risposta ricevuta.';
-
-          if (d.pcLinked || IS_LOCAL) {
+          if (IS_LOCAL) {
+            // v16.0: Live SSE Token Streaming on local PC -> text appears in <1s, TTS starts immediately after!
+            const res = await fetch('/api/chat/stream', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                message: msg,
+                engine: 'auto',
+                voiceOnly: fromVoice,
+                audio: false,
+                channel: fromVoice ? 'voice-h24' : 'pwa-chat',
+              }),
+            });
+            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            let streamed = '';
+            let donePayload = null;
+            let curEvent = 'message';
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const lines = buf.split(/\r?\n/);
+              buf = lines.pop() || '';
+              for (const line of lines) {
+                if (line.startsWith('event:')) { curEvent = line.slice(6).trim(); continue; }
+                if (!line.startsWith('data:')) continue;
+                const raw = line.slice(5).trim();
+                if (!raw) continue;
+                try {
+                  const data = JSON.parse(raw);
+                  if (curEvent === 'delta' && data.text) {
+                    streamed += data.text;
+                    $('replyText').textContent = streamed;
+                  } else if (curEvent === 'done') {
+                    donePayload = data;
+                  }
+                } catch {}
+              }
+            }
+            const d = donePayload || { reply: streamed || 'Nessuna risposta ricevuta.' };
+            const reply = d.reply || streamed || 'Nessuna risposta ricevuta.';
             $('connDot').classList.add('pc');
             $('connLabel').textContent = 'PC-SWARM';
-          }
-          if (d.persona && core?.setPersona) core.setPersona(d.persona);
-          if (d.wordmark) $('wordmark').textContent = d.wordmark;
-          if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
+            if (d.persona && core?.setPersona) core.setPersona(d.persona);
+            if (d.wordmark) $('wordmark').textContent = d.wordmark;
+            if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
+            $('replyText').textContent = reply;
+            const sRow = $('sourcesRow');
+            sRow.innerHTML = '';
+            for (const src of (d.sources || []).slice(0, 6)) {
+              if (!src?.url) continue;
+              const a = document.createElement('a');
+              a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
+              a.href = src.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
+              sRow.appendChild(a);
+            }
+            if (!chatMuted) {
+              let audioUrl = d.audioUrl || null;
+              if (!audioUrl) {
+                try {
+                  const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply }) });
+                  if (tRes.ok) {
+                    const td = await tRes.json();
+                    if (td?.ok && td.audioUrl) audioUrl = td.audioUrl;
+                  }
+                } catch {}
+              }
+              await speakReply(reply, audioUrl, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
+            }
+          } else {
+            const res = await apiFetch('/api/chat', {
+              method: 'POST',
+              body: JSON.stringify({
+                message: msg,
+                engine: 'auto',
+                voiceOnly: fromVoice,
+                audio: !chatMuted,
+                channel: fromVoice ? 'voice-h24' : 'pwa-chat',
+              }),
+            });
+            const d = await res.json();
+            const reply = d.reply || 'Nessuna risposta ricevuta.';
 
-          $('replyText').textContent = reply;
-          const sRow = $('sourcesRow');
-          sRow.innerHTML = '';
-          for (const src of (d.sources || []).slice(0, 6)) {
-            if (!src?.url) continue;
-            const a = document.createElement('a');
-            a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
-            a.href = src.url;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
-            sRow.appendChild(a);
-          }
+            if (d.pcLinked) {
+              $('connDot').classList.add('pc');
+              $('connLabel').textContent = 'PC-SWARM';
+            }
+            if (d.persona && core?.setPersona) core.setPersona(d.persona);
+            if (d.wordmark) $('wordmark').textContent = d.wordmark;
+            if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
 
-          if (!chatMuted) {
-            await speakReply(reply, d.audioUrl || null, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
+            $('replyText').textContent = reply;
+            const sRow = $('sourcesRow');
+            sRow.innerHTML = '';
+            for (const src of (d.sources || []).slice(0, 6)) {
+              if (!src?.url) continue;
+              const a = document.createElement('a');
+              a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
+              a.href = src.url;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
+              sRow.appendChild(a);
+            }
+
+            if (!chatMuted) {
+              let audioB64 = d.audioBase64 || null;
+              let audioMime = d.audioMime || 'audio/mpeg';
+              if (!d.audioUrl && !audioB64) {
+                try {
+                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply }) });
+                  if (tRes.ok) {
+                    const td = await tRes.json();
+                    if (td?.audioBase64) { audioB64 = td.audioBase64; audioMime = td.audioMime || 'audio/mpeg'; }
+                  }
+                } catch {}
+              }
+              await speakReply(reply, d.audioUrl || null, audioB64, audioMime);
+            }
           }
         } catch (e) {
           const errTxt = 'Connessione temporaneamente non disponibile.';
