@@ -1,7 +1,12 @@
+AddType application/vnd.android.package-archive .apk
 <IfModule mod_headers.c>
   Header always unset Permissions-Policy
   Header always set Permissions-Policy "camera=(self), microphone=(self), geolocation=(self)"
   <FilesMatch "\.(html|js|css|json)$">
     Header always set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.apk$">
+    Header always set Cache-Control "no-cache, no-store, must-revalidate"
+    Header always set Content-Disposition "attachment"
   </FilesMatch>
 </IfModule>

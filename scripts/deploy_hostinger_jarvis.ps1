@@ -25,6 +25,9 @@ $files = @('.htaccess', 'index.html', 'telefono.html', 'pocket.html', 'ncm.html'
 if (Test-Path (Join-Path $localDir 'NEURALOG-Assistant.apk')) {
   $files += 'NEURALOG-Assistant.apk'
 }
+if (Test-Path (Join-Path $localDir 'NEURALOG-v28.apk')) {
+  $files += 'NEURALOG-v28.apk'
+}
 
 $cred = New-Object System.Net.NetworkCredential($ftpUser, $ftpPass)
 
