@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#f0aa46" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon-jarvis.svg" type="image/svg+xml" />
+  <title>JARVIS OMEGA MARK II — Telefono Cloud</title>
+  <style>
+    :root{--c1:#f0aa46;--rgb1:240,170,70;--ink:#f5efe2;--dim:#9fb4c7;--ok:#35f2a0;--warn:#ffb347;--err:#ff5c5c;--bg:#02060c;--bg2:#0e1726;--vetro:rgba(8,22,38,.74);--bordo:rgba(240,170,70,.32);color-scheme:dark}
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;background:radial-gradient(ellipse at 50% 0%,var(--bg2) 0%,var(--bg) 68%) fixed;color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+    body{padding:12px 14px 40px;max-width:760px;margin:0 auto}
+    .hidden{display:none!important}
+    .pin-overlay{position:fixed;inset:0;z-index:120;background:radial-gradient(circle at 50% 35%,rgba(var(--rgb1),.18),rgba(2,6,12,.97) 65%);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;padding:16px}
+    .pin-card{width:100%;max-width:360px;background:rgba(6,18,34,.96);border:1px solid var(--c1);border-radius:16px;padding:24px 20px;text-align:center;display:flex;flex-direction:column;gap:11px;box-shadow:0 0 36px rgba(var(--rgb1),.28)}
+    .pin-card h2{margin:0;font-size:1.05rem;letter-spacing:.18em;color:var(--c1)}
+    .pin-card p{margin:0;font-size:.78rem;color:var(--dim)}
+    .pin-card input[type=password]{text-align:center;font-family:Consolas,monospace;font-size:1.4rem;letter-spacing:.32em;padding:10px;border-radius:10px;border:1px solid var(--bordo);background:rgba(0,0,0,.5);color:var(--ink)}
+    .pin-card button{padding:11px;border-radius:10px;border:none;background:var(--c1);color:#020812;font-weight:800;letter-spacing:.08em;cursor:pointer}
+    header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+    h1{font-size:15px;letter-spacing:.3em;margin:0;color:var(--c1);text-shadow:0 0 12px rgba(var(--rgb1),.5)}
+    .hdr-right{display:flex;align-items:center;gap:6px}
+    .pill-link{color:var(--ink);font-size:11px;text-decoration:none;border:1px solid var(--bordo);padding:5px 8px;border-radius:8px;background:rgba(var(--rgb1),.1);cursor:pointer}
+    .node-badge{font-family:Consolas,monospace;font-size:10px;padding:4px 7px;border-radius:6px;border:1px solid rgba(53,242,160,.45);color:var(--ok);background:rgba(53,242,160,.1)}
+    #globoWrap{display:flex;flex-direction:column;align-items:center;margin:2px 0 8px}
+    #globoCanvas{width:205px;height:205px;touch-action:none;cursor:grab}
+    #statoTxt{font-size:11px;letter-spacing:.2em;color:var(--c1);margin-top:-6px}
+    #risposta{min-height:2.4em;max-width:600px;width:100%;text-align:center;font-size:14.5px;margin:8px auto 10px;padding:10px 12px;border-radius:12px;background:var(--vetro);border:1px solid var(--bordo);white-space:pre-wrap}
+    .ask-bar{display:flex;gap:6px;margin-bottom:14px}
+    .ask-bar input{flex:1;padding:11px 12px;border-radius:12px;border:1px solid var(--bordo);background:rgba(0,0,0,.5);color:var(--ink);font-size:15px;outline:none}
+    .ask-bar button{padding:0 14px;border-radius:12px;border:none;background:var(--c1);color:#020812;font-weight:800;font-size:14px;cursor:pointer}
+    .ask-bar .mic-btn{background:rgba(var(--rgb1),.18);color:var(--c1);border:1px solid var(--bordo)}
+    .grid{display:grid;grid-template-columns:1fr;gap:12px}
+    @media(min-width:640px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+    .card{background:var(--vetro);border:1px solid var(--bordo);border-radius:16px;padding:13px 14px;backdrop-filter:blur(10px)}
+    .card h2{margin:0 0 8px;font-size:11px;letter-spacing:.22em;color:var(--c1);display:flex;justify-content:space-between;align-items:center}
+    .big{font-size:32px;font-weight:800;font-family:Consolas,monospace;color:var(--ink)}
+    .sub{font-size:12px;color:var(--dim)}
+    ul{list-style:none;margin:0;padding:0}
+    li{padding:6px 0;border-top:1px solid rgba(255,255,255,.07);font-size:13px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+    li:first-child{border-top:0}
+    .mini-btn{border:1px solid var(--bordo);background:rgba(var(--rgb1),.12);color:var(--c1);border-radius:6px;padding:3px 7px;font-size:11px;cursor:pointer;white-space:nowrap}
+    #casaCanvas{width:100%;height:190px;display:block;touch-action:none}
+    .note-form{display:flex;gap:6px;margin-bottom:8px}
+    .note-form input{flex:1;padding:7px 9px;border-radius:8px;border:1px solid var(--bordo);background:rgba(0,0,0,.45);color:var(--ink);font-size:13px}
+  </style>
+</head>
+<body>
+  <div id="pinGate" class="pin-overlay">
+    <form id="pinForm" class="pin-card" autocomplete="off">
+      <img src="./icon-jarvis.svg" alt="JARVIS" style="width:58px;height:58px;margin:0 auto" />
+      <h2>J.A.R.V.I.S. MARK II</h2>
+      <p>Modalità Telefono Cloud 24/7. Inserisci il tuo PIN a 6 cifre.</p>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required />
+      <div id="pinErr" class="sub" style="color:#ff8a8a;min-height:16px"></div>
+      <button type="submit">SBLOCCA TELEFONO</button>
+      <span class="sub">Failover: CF-PRIMARY → CF-MIRROR</span>
+    </form>
+  </div>
+
+  <header>
+    <h1 id="siglaTitle">J.A.R.V.I.S.</h1>
+    <div class="hdr-right">
+      <span id="nodeBadge" class="node-badge">CF-PRIMARY</span>
+      <button id="btnUpgrade" class="pill-link" type="button">⚡ UPGRADE</button>
+      <a class="pill-link" href="./index.html">PANNELLO</a>
+    </div>
+  </header>
+
+  <section id="globoWrap">
+    <canvas id="globoCanvas" width="460" height="460"></canvas>
+    <div id="statoTxt">MARK II · CLOUD 24/7</div>
+    <div id="risposta">Toccami, scrivi o parla: gestisco meteo, agenda, appunti rapidi («appunta che...») e i tuoi comandi personalizzati anche a PC spento.</div>
+  </section>
+
+  <form id="askForm" class="ask-bar">
+    <button id="btnMic" class="mic-btn" type="button">🎤</button>
+    <input id="askInput" type="text" placeholder="Chiedi o di' «appunta che...»" autocomplete="off" />
+    <button type="submit">INVIA</button>
+  </form>
+
+  <main class="grid">
+    <section class="card">
+      <h2><span>METEO</span><span id="wCity" class="sub">--</span></h2>
+      <div class="big" id="wTemp">--°C</div>
+      <div class="sub" id="wDesc">Caricamento...</div>
+    </section>
+
+    <section class="card">
+      <h2><span>AGENDA CLOUD</span><span id="agCount" class="sub">0</span></h2>
+      <ul id="agList"><li class="sub">Nessun evento.</li></ul>
+    </section>
+
+    <section class="card wide">
+      <h2><span>APPUNTI RAPIDI MARK II</span><span id="notesCount" class="sub">0</span></h2>
+      <form id="noteForm" class="note-form">
+        <input id="noteInput" type="text" placeholder="Nuovo appunto veloce..." required />
+        <button class="mini-btn" type="submit">+ SALVA</button>
+      </form>
+      <ul id="notesList"><li class="sub">Nessun appunto.</li></ul>
+    </section>
+
+    <section class="card wide">
+      <h2><span>CASA 3D OLOGRAFICA</span><span class="sub">DEMO</span></h2>
+      <canvas id="casaCanvas"></canvas>
+      <div class="sub">DEMO — Collega Home Assistant sul PC locale per sensori reali.</div>
+    </section>
+  </main>
+
+  <script src="./config.js"></script>
+  <script src="./globo.js"></script>
+  <script src="./suoni.js"></script>
+  <script src="./casa3d.js"></script>
+  <script>
+    const CFG = window.JARVIS_CLOUD_CONFIG || { endpoints: [{ id: 'cf-primary', url: window.location.origin }] };
+    const TOKEN_KEY = 'jarvis_omega_cloud_token';
+    const ROLE_KEY = 'jarvis_omega_cloud_role';
+    const $ = (id) => document.getElementById(id);
+    let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+
+    const globo = window.GloboDorato ? window.GloboDorato($('globoCanvas')) : null;
+    if (globo && globo.nasci) globo.nasci(1800);
+    const casa = window.Casa3D ? window.Casa3D($('casaCanvas')) : null;
+    if (casa) casa.stanze = [
+      { nome: 'Studio AI', temp: 22.4, co2: 610 },
+      { nome: 'Soggiorno', temp: 20.8, co2: 540 },
+      { nome: 'Ufficio', temp: 21.5, co2: 720 },
+      { nome: 'Notte', temp: 18.6, co2: 490 },
+    ];
+
+    function applyColor(hex) {
+      if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+      const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+      document.documentElement.style.setProperty('--c1', hex);
+      document.documentElement.style.setProperty('--rgb1', `${r},${g},${b}`);
+      document.documentElement.style.setProperty('--bordo', `rgba(${r},${g},${b},.34)`);
+    }
+
+    async function apiFetch(path, opts = {}, auth = true) {
+      let lastErr = null;
+      for (const ep of CFG.endpoints) {
+        const headers = new Headers(opts.headers || {});
+        if (auth && token) headers.set('Authorization', `Bearer ${token}`);
+        if (opts.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+        try {
+          const res = await fetch(`${ep.url}${path}`, { ...opts, headers });
+          $('nodeBadge').textContent = ep.id.toUpperCase();
+          if (res.status === 401 && auth) {
+            token = ''; localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY);
+            $('pinGate').classList.remove('hidden');
+            throw new Error('AUTH');
+          }
+          return res;
+        } catch (e) { if (e.message === 'AUTH') throw e; lastErr = e; }
+      }
+      throw lastErr || new Error('Nodi offline');
+    }
+
+    $('btnUpgrade').addEventListener('click', () => {
+      try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); if (window.martelloDiThor) window.martelloDiThor(ctx); } catch {}
+      if (globo && globo.nasci) globo.nasci(2500);
+    });
+
+    async function loadNotes() {
+      const d = await (await apiFetch('/api/mark2/notes')).json();
+      const notes = d.notes || [];
+      $('notesCount').textContent = notes.length;
+      $('notesList').innerHTML = '';
+      if (!notes.length) { $('notesList').innerHTML = '<li class="sub">Nessun appunto. Scrivi «appunta che ...» in chat!</li>'; return; }
+      for (const n of notes.slice(0, 12)) {
+        const li = document.createElement('li');
+        const txt = document.createElement('span'); txt.textContent = n.content;
+        const actions = document.createElement('span');
+        const cpBtn = document.createElement('button'); cpBtn.className = 'mini-btn'; cpBtn.textContent = 'COPIA';
+        cpBtn.onclick = () => navigator.clipboard?.writeText(n.content).then(() => { cpBtn.textContent = '✓'; setTimeout(() => cpBtn.textContent = 'COPIA', 900); });
+        const delBtn = document.createElement('button'); delBtn.className = 'mini-btn'; delBtn.textContent = '×'; delBtn.style.marginLeft = '4px';
+        delBtn.onclick = async () => { await apiFetch(`/api/mark2/notes/${encodeURIComponent(n.id)}`, { method: 'DELETE' }); loadNotes(); };
+        actions.append(cpBtn, delBtn);
+        li.append(txt, actions);
+        $('notesList').appendChild(li);
+      }
+    }
+
+    async function loadAll() {
+      const [cfg, br, ag] = await Promise.all([
+        apiFetch('/api/mark2/config').then(r => r.json()).catch(() => ({})),
+        apiFetch('/api/briefing').then(r => r.json()).catch(() => ({})),
+        apiFetch('/api/agenda').then(r => r.json()).catch(() => ({ events: [] })),
+      ]);
+      if (cfg.sigla) $('siglaTitle').textContent = cfg.sigla;
+      if (cfg.colorHex) applyColor(cfg.colorHex);
+      if (br.weather) {
+        $('wCity').textContent = br.weather.city || 'Milano';
+        $('wTemp').textContent = `${br.weather.temp}°C`;
+        $('wDesc').textContent = `${br.weather.desc} · Vento ${br.weather.wind} km/h`;
+      }
+      const evs = ag.events || [];
+      $('agCount').textContent = evs.length;
+      $('agList').innerHTML = evs.length ? evs.slice(0, 6).map(e => `<li><span>${e.title}</span><span class="sub">${e.event_date} ${e.event_time || ''}</span></li>`).join('') : '<li class="sub">Nessun evento.</li>';
+      await loadNotes();
+    }
+
+    async function ask(text) {
+      const msg = (text || '').trim(); if (!msg) return;
+      $('askInput').value = '';
+      if (globo) globo.stato = 'elabora';
+      $('statoTxt').textContent = 'ELABORAZIONE...';
+      try {
+        const d = await (await apiFetch('/api/chat', { method: 'POST', body: JSON.stringify({ message: msg, engine: 'auto' }) })).json();
+        $('risposta').textContent = d.reply || 'Nessuna risposta.';
+        if (d.action?.type === 'open_url' && d.action.url) window.open(d.action.url, '_blank', 'noopener');
+        if (d.intent === 'quick_note') loadNotes();
+        if (globo) globo.stato = 'parla';
+        $('statoTxt').textContent = `${d.node || 'CLOUD'} · RISPOSTA`;
+        setTimeout(() => { if (globo) globo.stato = 'riposo'; $('statoTxt').textContent = 'MARK II · CLOUD 24/7'; }, 2600);
+      } catch (e) {
+        $('risposta').textContent = 'Errore: ' + e.message;
+        if (globo) globo.stato = 'riposo';
+      }
+    }
+
+    $('pinForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pin = $('pinInput').value.trim();
+      try {
+        const r = await apiFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }, false);
+        const d = await r.json();
+        if (!r.ok || !d.token) { $('pinErr').textContent = d.error || 'PIN errato'; return; }
+        token = d.token; localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(ROLE_KEY, d.role || 'owner');
+        $('pinGate').classList.add('hidden');
+        loadAll();
+      } catch (err) { $('pinErr').textContent = err.message; }
+    });
+    $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask($('askInput').value); });
+    $('noteForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const c = $('noteInput').value.trim(); if (!c) return;
+      await apiFetch('/api/mark2/notes', { method: 'POST', body: JSON.stringify({ content: c }) });
+      $('noteInput').value = ''; loadNotes();
+    });
+    $('btnMic').addEventListener('click', () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { $('risposta').textContent = 'Microfono non supportato su questo browser.'; return; }
+      const rec = new SR(); rec.lang = 'it-IT'; rec.interimResults = false;
+      rec.onstart = () => { if (globo) globo.stato = 'ascolto'; $('statoTxt').textContent = 'ASCOLTO...'; };
+      rec.onresult = (ev) => { const t = ev.results?.[0]?.[0]?.transcript; if (t) ask(t); };
+      rec.onend = () => { if (globo && globo.stato === 'ascolto') globo.stato = 'riposo'; };
+      rec.start();
+    });
+
+    if (token) { $('pinGate').classList.add('hidden'); loadAll().catch(() => {}); }
+  </script>
+</body>
+</html>

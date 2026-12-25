@@ -1,10 +1,16 @@
-const CACHE_NAME = 'jarvis-omega-cloud-v6-1';
+const CACHE_NAME = 'jarvis-omega-mark2-v7-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
+  './telefono.html',
   './styles.css',
   './config.js',
   './app.js',
+  './globo.js',
+  './globo_dati.json',
+  './suoni.js',
+  './casa3d.js',
+  './personale.js',
   './manifest.json',
   './icon-jarvis.svg',
 ];

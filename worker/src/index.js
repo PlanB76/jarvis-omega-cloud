@@ -7,7 +7,7 @@
  * - Strict CORS whitelist + SSRF protection on URL reader
  * - Structured JSON logs (never logs PINs, tokens, or secrets)
  */
-const VERSION = '6.0-cloud';
+const VERSION = '7.0-mark2-cloud';
 
 const ALLOWED_ORIGINS = new Set([
   'https://mircopregnolato.it',
@@ -21,9 +21,15 @@ const ALLOWED_ORIGINS = new Set([
 
 const ALLOWED_ASSETS = new Set([
   '/index.html',
+  '/telefono.html',
   '/styles.css',
   '/app.js',
   '/config.js',
+  '/globo.js',
+  '/globo_dati.json',
+  '/suoni.js',
+  '/casa3d.js',
+  '/personale.js',
   '/manifest.json',
   '/sw.js',
   '/icon-jarvis.svg',
@@ -292,7 +298,7 @@ export default {
     try {
       // Static HUD assets served from KV
       if (request.method === 'GET' && !p.startsWith('/api/')) {
-        const key = p === '/' ? '/index.html' : p;
+        const key = p === '/' ? '/index.html' : (p === '/telefono' || p === '/telefono/' ? '/telefono.html' : p);
         if (ALLOWED_ASSETS.has(key)) {
           const asset = await kvGet(env, `asset:${key}`, null);
           if (asset && typeof asset.body === 'string') {
@@ -386,7 +392,7 @@ export default {
         const b = await request.json().catch(() => ({}));
         const assetPath = String(b.path || '');
         if (!ALLOWED_ASSETS.has(assetPath)) return jsonResponse(request, { error: 'Path non consentito' }, 400);
-        if (typeof b.body !== 'string' || b.body.length > 250000) return jsonResponse(request, { error: 'Payload asset non valido' }, 400);
+        if (typeof b.body !== 'string' || b.body.length > 300000) return jsonResponse(request, { error: 'Payload asset non valido' }, 400);
         await kvPut(env, `asset:${assetPath}`, { type: String(b.type || 'text/plain; charset=utf-8'), body: b.body, updatedAt: new Date().toISOString() });
         return jsonResponse(request, { ok: true, path: assetPath, bytes: b.body.length });
       }
@@ -430,15 +436,84 @@ export default {
         return jsonResponse(request, { messages: msgs.slice(-30) });
       }
 
+      // MARK II Config & Quick Notes
+      if (p === '/api/mark2/config' && request.method === 'GET') {
+        const def = { assistantName: 'JARVIS', sigla: 'J.A.R.V.I.S.', colorHex: '#f0aa46', coreVisual: 'globo', customPersonality: '', customCommands: '' };
+        return jsonResponse(request, await kvGet(env, 'data:mark2_config', def));
+      }
+      if (p === '/api/mark2/config' && request.method === 'POST') {
+        const b = await request.json().catch(() => ({}));
+        const cur = await kvGet(env, 'data:mark2_config', { assistantName: 'JARVIS', sigla: 'J.A.R.V.I.S.', colorHex: '#f0aa46', coreVisual: 'globo', customPersonality: '', customCommands: '' });
+        if (typeof b.assistantName === 'string' && b.assistantName.trim()) cur.assistantName = b.assistantName.trim().slice(0, 32);
+        if (typeof b.sigla === 'string' && b.sigla.trim()) cur.sigla = b.sigla.trim().slice(0, 32);
+        if (typeof b.colorHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.colorHex.trim())) cur.colorHex = b.colorHex.trim().toLowerCase();
+        if (b.coreVisual === 'globo' || b.coreVisual === 'reattore') cur.coreVisual = b.coreVisual;
+        if (typeof b.customPersonality === 'string') cur.customPersonality = b.customPersonality.slice(0, 4000);
+        if (typeof b.customCommands === 'string') cur.customCommands = b.customCommands.slice(0, 6000);
+        await kvPut(env, 'data:mark2_config', cur);
+        return jsonResponse(request, { ok: true, config: cur });
+      }
+      if (p === '/api/mark2/notes' && request.method === 'GET') {
+        return jsonResponse(request, { notes: await kvGet(env, 'data:quick_notes', []) });
+      }
+      if (p === '/api/mark2/notes' && request.method === 'POST') {
+        const b = await request.json().catch(() => ({}));
+        const content = String(b.content || '').trim().slice(0, 2000);
+        if (!content) return jsonResponse(request, { error: 'Nota vuota' }, 400);
+        const notes = await kvGet(env, 'data:quick_notes', []);
+        const note = { id: crypto.randomUUID(), title: String(b.title || content.split(/\s+/).slice(0, 5).join(' ')).slice(0, 80), content, source: String(b.source || 'cloud'), created_at: new Date().toISOString() };
+        notes.unshift(note);
+        await kvPut(env, 'data:quick_notes', notes.slice(0, 120));
+        return jsonResponse(request, { ok: true, note });
+      }
+      if (p.startsWith('/api/mark2/notes/') && request.method === 'DELETE') {
+        const id = decodeURIComponent(p.slice('/api/mark2/notes/'.length));
+        const notes = await kvGet(env, 'data:quick_notes', []);
+        await kvPut(env, 'data:quick_notes', notes.filter((n) => String(n.id) !== id));
+        return jsonResponse(request, { ok: true });
+      }
+
       // Chat
       if (p === '/api/chat' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}));
         const userMsg = String(body.message || '').trim().slice(0, 4000);
         if (!userMsg) return jsonResponse(request, { error: 'Messaggio vuoto' }, 400);
+        // MARK II quick note capture
+        const mn = userMsg.match(/^(?:jarvis[,\s]+)?(?:appunta(?:\s+che)?|prendi\s+nota(?:\s+che|\s+di)?|segna(?:\s+nota|\s+che)?|annota(?:\s+che)?)\s+(.{3,})$/i);
+        if (mn) {
+          const content = mn[1].trim();
+          const notes = await kvGet(env, 'data:quick_notes', []);
+          const note = { id: crypto.randomUUID(), title: content.split(/\s+/).slice(0, 5).join(' '), content, source: 'chat', created_at: new Date().toISOString() };
+          notes.unshift(note);
+          await kvPut(env, 'data:quick_notes', notes.slice(0, 120));
+          return jsonResponse(request, { ok: true, intent: 'quick_note', reply: `Appunto salvato nel cloud, Signore: «${content}».`, note, node: env.NODE_NAME, model: 'mark2-notes' });
+        }
+        // MARK II custom commands
+        const m2 = await kvGet(env, 'data:mark2_config', { assistantName: 'JARVIS', customCommands: '', customPersonality: '' });
+        const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+        let cleanMsg = norm(userMsg);
+        for (const pref of [norm(m2.assistantName), 'jarvis', 'hey jarvis', 'ok jarvis']) {
+          if (pref && cleanMsg.startsWith(pref + ' ')) cleanMsg = cleanMsg.slice(pref.length).trim();
+        }
+        for (const rawLine of String(m2.customCommands || '').split(/\r?\n/)) {
+          const ln = rawLine.trim(); if (!ln || ln.startsWith('#')) continue;
+          const sep = ln.includes('→') ? '→' : (ln.includes('->') ? '->' : null); if (!sep) continue;
+          const [lft, ...rst] = ln.split(sep); const trig = norm(lft); const act = rst.join(sep).trim();
+          if (trig && act && (cleanMsg === trig || cleanMsg.startsWith(trig + ' '))) {
+            const mu = act.match(/^apri\s+(https?:\/\/\S+|[a-z0-9.-]+\.[a-z]{2,}\S*)/i);
+            if (mu) {
+              const target = mu[1].startsWith('http') ? mu[1] : 'https://' + mu[1];
+              return jsonResponse(request, { ok: true, intent: 'open_url', reply: `Apro subito ${target}, Signore.`, action: { type: 'open_url', url: target }, node: env.NODE_NAME, model: 'mark2-command' });
+            }
+            return jsonResponse(request, { ok: true, intent: 'custom_command', reply: act, node: env.NODE_NAME, model: 'mark2-command' });
+          }
+        }
         const engine = String(body.engine || 'auto');
         const settings = await kvGet(env, 'data:settings', { personality: 'ironic' });
         const persKey = body.personality || settings.personality || 'ironic';
-        const system = (PERSONALITIES[persKey] || PERSONALITIES.ironic) + (await buildMemoryContext(env));
+        const m2Addon = (m2.assistantName && m2.assistantName.toLowerCase() !== 'jarvis' ? `\nIl tuo nome ora è ${m2.assistantName}.` : '') +
+          (m2.customPersonality ? '\n' + String(m2.customPersonality).split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n') : '');
+        const system = (PERSONALITIES[persKey] || PERSONALITIES.ironic) + m2Addon + (await buildMemoryContext(env));
         const aiRes = await callAi(env, [{ role: 'system', content: system }, { role: 'user', content: userMsg }], engine);
         appendChatMessages(env, ctx, userMsg, aiRes.text, engine, aiRes.model);
         return jsonResponse(request, { ok: true, reply: aiRes.text, model: aiRes.model, node: env.NODE_NAME });
@@ -667,6 +742,14 @@ export default {
         if (Array.isArray(b.crm_leads)) {
           await kvPut(env, 'data:crm_leads', b.crm_leads.slice(0, 200));
           applied += b.crm_leads.length;
+        }
+        if (Array.isArray(b.quick_notes)) {
+          await kvPut(env, 'data:quick_notes', b.quick_notes.slice(0, 120));
+          applied += b.quick_notes.length;
+        }
+        if (b.mark2_config && typeof b.mark2_config === 'object') {
+          await kvPut(env, 'data:mark2_config', b.mark2_config);
+          applied += 1;
         }
         logAudit(env, ctx, 'sync.push', 'owner');
         return jsonResponse(request, { ok: true, applied });

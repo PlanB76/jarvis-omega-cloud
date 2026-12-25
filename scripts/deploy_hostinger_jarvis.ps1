@@ -21,7 +21,7 @@ if ([string]::IsNullOrWhiteSpace($ftpUser) -or [string]::IsNullOrWhiteSpace($ftp
 $ftpHost = 'ftp.mircopregnolato.it'
 $remoteDir = '/jarvis'
 $localDir = 'B:\ai-brain-core\jarvis-cloud\public'
-$files = @('index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg')
+$files = @('index.html', 'telefono.html', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg')
 
 $cred = New-Object System.Net.NetworkCredential($ftpUser, $ftpPass)
 

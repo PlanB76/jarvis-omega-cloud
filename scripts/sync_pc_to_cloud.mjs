@@ -75,8 +75,8 @@ async function main() {
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${lData.token}` };
 
-  // 5. Upload 7 static HUD assets into shared KV
-  const files = ['index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
+  // 5. Upload 13 static HUD + MARK II assets into shared KV
+  const files = ['index.html', 'telefono.html', 'styles.css', 'app.js', 'config.js', 'globo.js', 'globo_dati.json', 'suoni.js', 'casa3d.js', 'personale.js', 'manifest.json', 'sw.js', 'icon-jarvis.svg'];
   let uploadedAssets = 0;
   for (const f of files) {
     const body = fs.readFileSync(path.join(PUBLIC_DIR, f), 'utf8');
@@ -91,21 +91,36 @@ async function main() {
   }
   console.log('UPLOADED_KV_ASSETS:', uploadedAssets);
 
-  // 6. Sync PC data -> Cloud KV
+  // 6. Sync PC data -> Cloud KV (incl. quick_notes & mark2_config)
   const user_facts = db.prepare('SELECT id, category, fact_key, fact_value, confidence, updated_at FROM user_facts').all();
   const neurons = db.prepare('SELECT id, category, label, summary, source, created_at FROM neurons ORDER BY id DESC LIMIT 60').all();
   const agenda_events = db.prepare('SELECT id, title, event_date, event_time, tag, created_at FROM agenda_events').all()
     .map((e) => ({ id: e.id, title: e.title, event_date: e.event_date, event_time: e.event_time || '', notes: e.tag || '', done: 0, created_at: e.created_at }));
   const crm_leads = db.prepare('SELECT id, name, project, stage, est_value, notes FROM crm_leads').all();
+  let quick_notes = [];
+  try { quick_notes = db.prepare('SELECT id, title, content, source, created_at FROM quick_notes ORDER BY id DESC LIMIT 60').all(); } catch {}
+  let mark2_config = null;
+  try {
+    const comandi = fs.existsSync('B:\\ai-brain-core\\jarvis\\personalizza\\comandi.txt') ? fs.readFileSync('B:\\ai-brain-core\\jarvis\\personalizza\\comandi.txt', 'utf8') : '';
+    const pers = fs.existsSync('B:\\ai-brain-core\\jarvis\\personalizza\\personalita.txt') ? fs.readFileSync('B:\\ai-brain-core\\jarvis\\personalizza\\personalita.txt', 'utf8') : '';
+    mark2_config = {
+      assistantName: getSet('mark2_name') || 'JARVIS',
+      sigla: getSet('mark2_sigla') || 'J.A.R.V.I.S.',
+      colorHex: getSet('mark2_color') || '#f0aa46',
+      coreVisual: getSet('mark2_visual') || 'globo',
+      customCommands: comandi,
+      customPersonality: pers,
+    };
+  } catch {}
 
   const sRes = await fetch(`${PRIMARY_URL}/api/sync/push`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads }),
+    body: JSON.stringify({ user_facts, neurons, agenda_events, crm_leads, quick_notes, mark2_config }),
   });
   const sData = await sRes.json();
   console.log('SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'COUNTS:', JSON.stringify({
-    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length,
+    facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length, mark2Cfg: Boolean(mark2_config),
   }));
 
   // 7. Live E2E Tests
