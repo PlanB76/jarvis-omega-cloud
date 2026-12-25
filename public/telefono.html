@@ -449,7 +449,15 @@
       }
 
       // Natural Human Italian FEMALE Voice Output (IsabellaNeural MP3 -> ElsaNeural -> Female Browser Voice)
+      // v16.1 HYPER-SPEED: Progressive sentence-by-sentence FIFO audio queue
+      let audioQueue = [];
+      let playingQueue = false;
+      let queueGen = 0;
+
       function stopSpeaking() {
+        queueGen++;
+        audioQueue = [];
+        playingQueue = false;
         isSpeaking = false;
         clearInterval(speakingSimTimer);
         if (currentAudioEl) {
@@ -458,6 +466,50 @@
         }
         if ('speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch {}
+        }
+      }
+
+      function enqueueSentenceTts(sentence, gen) {
+        const clean = String(sentence || '').trim();
+        if (!clean || gen !== queueGen || chatMuted) return;
+        const p = fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean }),
+        }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        audioQueue.push({ p, text: clean });
+        drainAudioQueue(gen);
+      }
+
+      async function drainAudioQueue(gen) {
+        if (playingQueue || gen !== queueGen) return;
+        playingQueue = true;
+        isSpeaking = true;
+        setStatus('◉ NEURALOG PARLA', 'speaking');
+        startSpeakingPulse();
+        try {
+          while (audioQueue.length > 0 && gen === queueGen) {
+            const item = audioQueue.shift();
+            const td = await item.p;
+            if (gen !== queueGen) break;
+            await new Promise((resolve) => {
+              if (td?.ok && td.audioUrl) {
+                const audio = new Audio(td.audioUrl);
+                currentAudioEl = audio;
+                audio.onended = () => { currentAudioEl = null; resolve(); };
+                audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, resolve); };
+                audio.play().catch(() => speakBrowserFemale(item.text, resolve));
+              } else {
+                speakBrowserFemale(item.text, resolve);
+              }
+            });
+          }
+        } finally {
+          if (gen === queueGen) {
+            playingQueue = false;
+            isSpeaking = false;
+            clearInterval(speakingSimTimer);
+          }
         }
       }
 
@@ -555,7 +607,10 @@
 
         try {
           if (IS_LOCAL) {
-            // v16.0: Live SSE Token Streaming on local PC -> text appears in <1s, TTS starts immediately after!
+            // v16.1 HYPER-SPEED: Direct Groq LPU SSE Token Streaming + Progressive Sentence-by-Sentence Voice!
+            stopSpeaking();
+            const myGen = queueGen;
+            let sentencesQueued = 0;
             const res = await fetch('/api/chat/stream', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -590,6 +645,9 @@
                   if (curEvent === 'delta' && data.text) {
                     streamed += data.text;
                     $('replyText').textContent = streamed;
+                  } else if (curEvent === 'sentence' && data.text && !chatMuted) {
+                    sentencesQueued++;
+                    enqueueSentenceTts(data.text, myGen);
                   } else if (curEvent === 'done') {
                     donePayload = data;
                   }
@@ -617,17 +675,23 @@
               sRow.appendChild(a);
             }
             if (!chatMuted) {
-              let audioUrl = d.audioUrl || null;
-              if (!audioUrl) {
-                try {
-                  const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply }) });
-                  if (tRes.ok) {
-                    const td = await tRes.json();
-                    if (td?.ok && td.audioUrl) audioUrl = td.audioUrl;
-                  }
-                } catch {}
+              if (sentencesQueued > 0) {
+                while (myGen === queueGen && (playingQueue || audioQueue.length > 0)) {
+                  await new Promise((r) => setTimeout(r, 90));
+                }
+              } else {
+                let audioUrl = d.audioUrl || null;
+                if (!audioUrl) {
+                  try {
+                    const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply }) });
+                    if (tRes.ok) {
+                      const td = await tRes.json();
+                      if (td?.ok && td.audioUrl) audioUrl = td.audioUrl;
+                    }
+                  } catch {}
+                }
+                await speakReply(reply, audioUrl, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
               }
-              await speakReply(reply, audioUrl, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
             }
           } else {
             const res = await apiFetch('/api/chat', {
