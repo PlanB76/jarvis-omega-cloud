@@ -10,6 +10,44 @@
   let wakeWanted = false;
   let desktopAgentState = { checked: false, online: false, baseUrl: 'http://127.0.0.1:4200', info: null };
   const activeTimers = [];
+  let pendingFlow = null; // Multi-turn conversational state (e.g. WhatsApp guided flow, 2-min timeout)
+
+  function setPendingFlow(obj) {
+    pendingFlow = obj ? { ...obj, at: Date.now() } : null;
+  }
+
+  function getActivePendingFlow() {
+    if (!pendingFlow) return null;
+    if (Date.now() - pendingFlow.at > 120000) { pendingFlow = null; return null; }
+    return pendingFlow;
+  }
+
+  function executeWaSend(contactOrPhone, displayName, msgText) {
+    if (hasNative() && window.NeuralogAndroid.sendWhatsApp) {
+      const out = safeJsonParse(window.NeuralogAndroid.sendWhatsApp(contactOrPhone, msgText, true), {});
+      if (out?.ok) {
+        if (out.mode === 'auto_send_accessibility') {
+          return { handled: true, reply: `Messaggio inviato su WhatsApp a ${out.contactName || displayName}: "${msgText}".` };
+        }
+        return { handled: true, reply: `Ho aperto WhatsApp su ${out.contactName || displayName} con il messaggio pronto. Per l'invio completamente automatico attiva Accessibilità in ⚡ 360°.` };
+      }
+      if (out?.error === 'contacts_permission_denied') {
+        return { handled: true, reply: 'Per cercare i contatti per nome concedi il permesso Contatti a NEURALOG nelle impostazioni app, oppure dettami il numero.' };
+      }
+      if (out?.error === 'contact_not_found') {
+        return { handled: true, reply: `Non trovo "${displayName}" in rubrica. Dimmi il nome esatto o il numero di telefono.` };
+      }
+      return { handled: true, reply: `Non sono riuscita ad inviare su WhatsApp (${out?.error || 'errore'}).` };
+    }
+    const digits = String(contactOrPhone || '').replace(/[^0-9]/g, '');
+    if (digits.length >= 6) {
+      const waNum = (digits.startsWith('3') && digits.length <= 10) ? `39${digits}` : digits;
+      openDeepLink(`https://wa.me/${waNum}?text=${encodeURIComponent(msgText)}`);
+      return { handled: true, reply: `Ho aperto WhatsApp verso ${displayName} con il messaggio pronto.` };
+    }
+    openDeepLink(`https://wa.me/?text=${encodeURIComponent(msgText)}`);
+    return { handled: true, reply: `Ho aperto WhatsApp con il testo pronto: scegli ${displayName} per inviarlo.` };
+  }
 
   const MOBILE_NATIVE_APPS = {
     gmail: { label: 'Gmail', pkg: 'com.google.android.gm', ios: 'googlegmail://', web: 'https://mail.google.com/' },
@@ -388,6 +426,119 @@
     const native = hasNative();
     const isDesk = isDesktopPlatform();
 
+    // ─── -1. Multi-Turn Guided WhatsApp Dialog State Machine (v25.0 SOVEREIGN) ───
+    const pf = getActivePendingFlow();
+    if (pf) {
+      if (/^(?:annulla|basta|cancella|lascia\s+stare|stop|fermati|niente)$/i.test(low)) {
+        setPendingFlow(null);
+        return { handled: true, reply: 'Operazione annullata.' };
+      }
+      if (pf.type === 'wa_ask_recipient') {
+        const cleanedRec = raw.replace(/^(?:a|ad|per|su\s+whatsapp\s+a|al\s+contatto|scrivi\s+a|manda\s+a)\s+/i, '').trim();
+        if (!cleanedRec) return { handled: true, reply: 'Dimmi il nome del contatto o il numero di telefono.' };
+        const looksPhone = /^[+\d][\d\s\-()]{5,}$/.test(cleanedRec);
+        if (looksPhone || !native || !window.NeuralogAndroid.findContact) {
+          setPendingFlow({ type: 'wa_ask_message', name: cleanedRec, phone: cleanedRec });
+          return { handled: true, reply: `Perfetto, destinatario ${cleanedRec}. Che messaggio vuoi che gli invii su WhatsApp?` };
+        }
+        const fRes = safeJsonParse(window.NeuralogAndroid.findContact(cleanedRec), {});
+        if (fRes?.permissionGranted === false) {
+          return { handled: true, reply: 'Per cercare per nome concedi il permesso Contatti a NEURALOG, oppure dettami il numero di telefono.' };
+        }
+        const contacts = (fRes?.contacts || []).filter((c) => c.waPhone);
+        if (contacts.length === 0) {
+          return { handled: true, reply: `Non trovo "${cleanedRec}" in rubrica. Ripeti il nome esatto oppure dettami il numero.` };
+        }
+        if (contacts.length === 1) {
+          setPendingFlow({ type: 'wa_ask_message', name: contacts[0].name, phone: contacts[0].waPhone });
+          return { handled: true, reply: `Perfetto, trovato ${contacts[0].name}. Che messaggio vuoi che gli invii?` };
+        }
+        const topC = contacts.slice(0, 4);
+        setPendingFlow({ type: 'wa_pick_contact', candidates: topC });
+        return {
+          handled: true,
+          reply: `Ho trovato più contatti: ${topC.map((c, i) => `${i + 1}. ${c.name}`).join(', ')}. Quale scegli?`,
+        };
+      }
+      if (pf.type === 'wa_pick_contact') {
+        const ordMap = { primo: 1, prima: 1, uno: 1, secondo: 2, seconda: 2, due: 2, terzo: 3, terza: 3, tre: 3, quarto: 4, quattro: 4 };
+        const mIdx = low.match(/\b([1-4])\b/) || low.match(/\b(primo|prima|uno|secondo|seconda|due|terzo|terza|tre|quarto|quattro)\b/);
+        let picked = null;
+        if (mIdx) {
+          const idx = Number(mIdx[1]) || ordMap[mIdx[1]] || 0;
+          if (idx >= 1 && idx <= pf.candidates.length) picked = pf.candidates[idx - 1];
+        }
+        if (!picked) picked = pf.candidates.find((c) => c.name.toLowerCase().includes(low));
+        if (!picked) return { handled: true, reply: `Dimmi il numero (da 1 a ${pf.candidates.length}) o il nome completo del contatto.` };
+        setPendingFlow({ type: 'wa_ask_message', name: picked.name, phone: picked.waPhone });
+        return { handled: true, reply: `Ok, ${picked.name}. Che messaggio vuoi che gli invii?` };
+      }
+      if (pf.type === 'wa_ask_message') {
+        setPendingFlow(null);
+        return executeWaSend(pf.phone, pf.name, raw);
+      }
+    }
+
+    // ─── -0.5. WhatsApp Guided Start / One-Shot / Background Reply / Contacts (v25.0) ───
+    // 1) Incomplete WhatsApp request -> start guided dialog!
+    if (/^(?:scrivi(?:mi)?|manda(?:mi)?|invia(?:mi)?)\s+(?:un\s+)?(?:messaggio|msg|wa|whatsapp)(?:\s+su\s+(?:whatsapp|wa))?$|^(?:voglio\s+)?(?:scrivere|mandare|inviare)\s+(?:un\s+)?(?:messaggio|msg)?\s*(?:su\s+)?(?:whatsapp|wa)$/i.test(low)) {
+      setPendingFlow({ type: 'wa_ask_recipient' });
+      return { handled: true, reply: 'Certo! A chi vuoi mandare il messaggio su WhatsApp?' };
+    }
+    // 2) Full one-shot WhatsApp message (by contact NAME or phone!)
+    const mWaFull = raw.match(/^(?:scrivi(?:mi)?|manda(?:mi)?|invia(?:mi)?)\s+(?:un\s+)?(?:messaggio|msg)?\s*(?:su\s+)?(?:whatsapp|wa)\s+a\s+([^:]+?)(?:\s*[:]\s*|\s+(?:dicendo(?:gli|le)?|con\s+scritto|che)\s+)(.+)$/i);
+    if (mWaFull) {
+      const rec = mWaFull[1].trim();
+      const body = mWaFull[2].trim();
+      return executeWaSend(rec, rec, body);
+    }
+    // 3) Recipient given, message missing -> resolve contact & ask for message!
+    const mWaRecOnly = raw.match(/^(?:scrivi(?:mi)?|manda(?:mi)?|invia(?:mi)?)\s+(?:un\s+)?(?:messaggio|msg)?\s*(?:su\s+)?(?:whatsapp|wa)\s+a\s+([^:]+)$/i);
+    if (mWaRecOnly) {
+      const rec = mWaRecOnly[1].trim();
+      const looksPhone = /^[+\d][\d\s\-()]{5,}$/.test(rec);
+      if (looksPhone || !native || !window.NeuralogAndroid.findContact) {
+        setPendingFlow({ type: 'wa_ask_message', name: rec, phone: rec });
+        return { handled: true, reply: `Ok, scrivo a ${rec}. Che messaggio vuoi che gli invii?` };
+      }
+      const fRes = safeJsonParse(window.NeuralogAndroid.findContact(rec), {});
+      const contacts = (fRes?.contacts || []).filter((c) => c.waPhone);
+      if (fRes?.permissionGranted === false) {
+        return { handled: true, reply: 'Concedi il permesso Contatti a NEURALOG per trovare il contatto per nome.' };
+      }
+      if (contacts.length === 1) {
+        setPendingFlow({ type: 'wa_ask_message', name: contacts[0].name, phone: contacts[0].waPhone });
+        return { handled: true, reply: `Trovato ${contacts[0].name}. Che messaggio vuoi che gli invii?` };
+      }
+      if (contacts.length > 1) {
+        const topC = contacts.slice(0, 4);
+        setPendingFlow({ type: 'wa_pick_contact', candidates: topC });
+        return { handled: true, reply: `Ho trovato più contatti: ${topC.map((c, i) => `${i + 1}. ${c.name}`).join(', ')}. Quale scegli?` };
+      }
+      return { handled: true, reply: `Non trovo "${rec}" in rubrica.` };
+    }
+    // 4) Background Reply to last WhatsApp / Telegram / SMS notification (RemoteInput — no app switch!)
+    const mReply = raw.match(/^rispondi\s+(?:su\s+(whatsapp|wa|telegram|sms)\s+)?(?:a\s+([^:]+?)\s*)?(?:all['’]?ultimo\s+messaggio\s*)?[:]\s*(.+)$|^rispondi\s+(?:all['’]?ultimo\s+messaggio|su\s+(whatsapp|wa|telegram))(?:\s+dicendo)?\s+(.+)$/i);
+    if (mReply && native && window.NeuralogAndroid.replyLastNotification) {
+      const appFlt = (mReply[1] || mReply[4] || 'all').toLowerCase();
+      const contactHint = (mReply[2] || '').trim();
+      const replyTxt = (mReply[3] || mReply[5] || '').trim();
+      const out = safeJsonParse(window.NeuralogAndroid.replyLastNotification(appFlt, contactHint, replyTxt), {});
+      if (out?.ok) return { handled: true, reply: `Risposta inviata in background su ${out.app} a ${out.sender || 'ultimo mittente'}.` };
+      return { handled: true, reply: 'Nessuna notifica recente a cui rispondere (attiva Notifiche in ⚡ 360°).' };
+    }
+    // 5) Who wrote me / Read WhatsApp messages
+    if (/^(?:chi\s+mi\s+ha\s+scritto|leggi(?:mi)?\s+(?:i\s+)?messaggi(?:\s+(?:di|su)\s+(?:whatsapp|wa))?|ho\s+messaggi\s+su\s+(?:whatsapp|wa))/i.test(low) && native && window.NeuralogAndroid.getNotifications) {
+      const flt = /whatsapp|\bwa\b/i.test(low) ? 'whatsapp' : 'all';
+      return { handled: true, reply: formatNotificationsSpeech(safeJsonParse(window.NeuralogAndroid.getNotifications(flt), null), flt) };
+    }
+    // 6) Ringer Mode (Vibrate / Silent / Normal)
+    if (native && window.NeuralogAndroid.setRingerMode) {
+      if (/(?:metti|attiva)\s+(?:la\s+)?vibrazione/i.test(low)) { window.NeuralogAndroid.setRingerMode('vibrate'); return { handled: true, reply: 'Telefono impostato in vibrazione.' }; }
+      if (/(?:metti|attiva)\s+(?:il\s+)?silenzioso/i.test(low)) { window.NeuralogAndroid.setRingerMode('silent'); return { handled: true, reply: 'Telefono impostato in silenzioso.' }; }
+      if (/(?:riattiva|metti|attiva)\s+(?:la\s+)?suoneria(?:\s+normale)?/i.test(low)) { window.NeuralogAndroid.setRingerMode('normal'); return { handled: true, reply: 'Suoneria normale riattivata.' }; }
+    }
+
     // 0. Native Android 360° Privilege Setup Commands (1-tap!)
     if (native && window.NeuralogAndroid.openPermissionSettings) {
       if (/attiva\s+accessibilit|abilita\s+accessibilit|apri\s+accessibilit/i.test(low)) {
@@ -646,28 +797,48 @@
         sources: [{ title: 'Apri posizione su Google Maps', url: `https://www.google.com/maps?q=${pos.lat},${pos.lon}`, source: 'GPS' }],
       };
     }
-    const mCall = raw.match(/^(?:chiama|telefona\s+a)\s+([+\d][\d\s-]{4,})$/i);
+    const mCall = raw.match(/^(?:chiama|telefona\s+a)\s+([+\d][\d\s-]{4,}|[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{1,40})$/i);
     if (mCall) {
-      const num = mCall[1].replace(/[\s-]/g, '');
-      if (native && window.NeuralogAndroid.dialNumber) window.NeuralogAndroid.dialNumber(num);
-      else openDeepLink(`tel:${num}`);
-      return { handled: true, reply: `Avvio subito la chiamata verso ${num}.` };
+      const target = mCall[1].trim();
+      const isPhone = /^[+\d][\d\s-]{4,}$/.test(target);
+      if (native && window.NeuralogAndroid.callContact && !isPhone) {
+        const out = safeJsonParse(window.NeuralogAndroid.callContact(target), {});
+        if (out?.ok) return { handled: true, reply: `Chiamo subito ${out.name || target}.` };
+        if (out?.error === 'contacts_permission_denied') return { handled: true, reply: 'Concedi il permesso Contatti per chiamare per nome.' };
+        return { handled: true, reply: `Non trovo "${target}" in rubrica.` };
+      }
+      if (isPhone) {
+        const num = target.replace(/[\s-]/g, '');
+        if (native && window.NeuralogAndroid.dialNumber) window.NeuralogAndroid.dialNumber(num);
+        else openDeepLink(`tel:${num}`);
+        return { handled: true, reply: `Avvio subito la chiamata verso ${num}.` };
+      }
     }
     const mWa = raw.match(/^(?:scrivi|manda|invia)\s+(?:su\s+)?whatsapp\s+a\s+([+\d][\d\s-]{4,})[:\s]+(.+)$/i);
     if (mWa) {
-      openDeepLink(`https://wa.me/${mWa[1].replace(/[^0-9]/g, '')}?text=${encodeURIComponent(mWa[2].trim())}`);
-      return { handled: true, reply: `Ho preparato il messaggio WhatsApp per ${mWa[1].trim()}.` };
+      return executeWaSend(mWa[1].trim(), mWa[1].trim(), mWa[2].trim());
     }
-    const mSms = raw.match(/^(?:manda|invia|scrivi)\s+(?:un\s+)?sms\s+a\s+([+\d][\d\s-]{4,})[:\s]+(.+)$/i);
+    const mSms = raw.match(/^(?:manda|invia|scrivi)\s+(?:un\s+)?sms\s+a\s+([^:]+)[:\s]+(.+)$/i);
     if (mSms) {
-      openDeepLink(`sms:${mSms[1].replace(/[\s-]/g, '')}?body=${encodeURIComponent(mSms[2].trim())}`);
-      return { handled: true, reply: `Apro l'app SMS verso ${mSms[1].trim()}.` };
+      const rec = mSms[1].trim();
+      const msg = mSms[2].trim();
+      if (native && window.NeuralogAndroid.sendSms) {
+        const out = safeJsonParse(window.NeuralogAndroid.sendSms(rec, msg), {});
+        if (out?.ok) return { handled: true, reply: `Apro SMS verso ${out.name || rec} con il testo pronto.` };
+      }
+      openDeepLink(`sms:${rec.replace(/[\s-]/g, '')}?body=${encodeURIComponent(msg)}`);
+      return { handled: true, reply: `Apro l'app SMS verso ${rec}.` };
     }
-    const mMail = raw.match(/^(?:scrivi|invia|manda)\s+(?:una?\s+)?(?:email|mail)\s+a\s+([^\s:]+@[^\s:]+)[:\s]+(.+)$/i);
+    const mMail = raw.match(/^(?:scrivi|invia|manda)\s+(?:una?\s+)?(?:email|mail)\s+a\s+([^:]+)[:\s]+(.+)$/i);
     if (mMail) {
-      if (native && window.NeuralogAndroid.composeEmail) window.NeuralogAndroid.composeEmail(mMail[1], 'Messaggio da NEURALOG', mMail[2].trim());
-      else openDeepLink(`mailto:${encodeURIComponent(mMail[1])}?body=${encodeURIComponent(mMail[2].trim())}`);
-      return { handled: true, reply: `Apro Gmail verso ${mMail[1]} con il testo pronto.` };
+      const rec = mMail[1].trim();
+      const body = mMail[2].trim();
+      if (native && window.NeuralogAndroid.emailContact) {
+        const out = safeJsonParse(window.NeuralogAndroid.emailContact(rec, 'Messaggio da NEURALOG', body), {});
+        if (out?.ok) return { handled: true, reply: `Apro Gmail verso ${out.name || rec} con il testo pronto.` };
+      }
+      openDeepLink(`mailto:${encodeURIComponent(rec)}?body=${encodeURIComponent(body)}`);
+      return { handled: true, reply: `Apro Gmail verso ${rec} con il testo pronto.` };
     }
     const mNav = raw.match(/^(?:portami\s+a|naviga\s+verso|indicazioni\s+per|trova)\s+(.+)$/i);
     if (mNav && !/file|skill|notizi|drive|pdf/i.test(mNav[1])) {

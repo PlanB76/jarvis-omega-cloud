@@ -318,10 +318,10 @@
     </div>
   </div>
 
-  <script src="./config.js?v=23.0"></script>
-  <script src="./neuralog_device_bridge.js?v=23.0"></script>
-  <script src="./neuralog_voice_engine.js?v=23.0"></script>
-  <script src="./neuralog_core3d.js?v=23.0"></script>
+  <script src="./config.js?v=25.0"></script>
+  <script src="./neuralog_device_bridge.js?v=25.0"></script>
+  <script src="./neuralog_voice_engine.js?v=25.0"></script>
+  <script src="./neuralog_core3d.js?v=25.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -1452,12 +1452,14 @@
           box.appendChild(p);
         };
 
-        // MODE 1: Native Android APK (v23.0 OMNI-OS)
+        // MODE 1: Native Android APK (v25.0 SOVEREIGN)
         if (window.NeuralogAndroid?.isNativeApp?.()) {
-          $('p360Title').textContent = '⚡ ANDROID APK 360° OMNI-OS';
+          $('p360Title').textContent = '⚡ NEURALOG v25.0 SOVEREIGN';
           let tel = {};
           try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
-          $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '23.0'} · Batteria ${tel.batteryPct ?? '?'}% · RAM ${tel.ramFreeMb ?? '?'} MB · Voce: ${tel.ttsReady ? 'ON' : 'OFF'}`;
+          $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '25.0'} · Batteria ${tel.batteryPct ?? '?'}% · Contatti: ${tel.contactsGranted ? 'ON' : 'OFF'} · Voce: ${tel.ttsReady ? 'ON' : 'OFF'}`;
+          addActionBtn('💬 Scrivi su WhatsApp', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); sendQuery('scrivimi un messaggio su whatsapp', false); });
+          addActionBtn('📬 Leggi WA / Gmail', () => { $('panel360')?.classList.add('hidden'); setChatOpen(true); sendQuery('chi mi ha scritto', false); });
           addActionBtn('🎙 Assistente Predefinito', () => window.NeuralogAndroid.openPermissionSettings('assistant'));
           addActionBtn(tel.accessibilityEnabled ? '✅ Accessibilità 360°' : '🤖 Accessibilità 360°', () => window.NeuralogAndroid.openPermissionSettings('accessibility'), Boolean(tel.accessibilityEnabled));
           addActionBtn(tel.notificationAccessEnabled ? '✅ Notifiche Gmail/WA' : '📬 Notifiche Gmail/WA', () => window.NeuralogAndroid.openPermissionSettings('notifications'), Boolean(tel.notificationAccessEnabled));
