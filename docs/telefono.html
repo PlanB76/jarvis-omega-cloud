@@ -388,7 +388,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=29.1"></script>
+  <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
   <script src="./neuralog_voice_engine.js?v=27.0"></script>
   <script src="./neuralog_core3d.js?v=27.0"></script>
@@ -520,8 +520,7 @@
       }
 
       const DEFAULT_CLOUD_ENDPOINTS = [
-        { id: 'cf-primary', label: 'Cloudflare Primary', url: 'https://jarvis-omega.crabbyeco.workers.dev' },
-        { id: 'cf-mirror', label: 'Cloudflare Mirror', url: 'https://jarvis-omega-mirror.crabbyeco.workers.dev' },
+        { id: 'hostinger', label: 'Hostinger Sovereign H24', url: 'https://mircopregnolato.it/jarvis' },
       ];
       function getEndpoints() {
         if (IS_LOCAL) return [{ id: 'local', url: '' }];
@@ -575,12 +574,15 @@
           }
           const r = await apiFetch('/api/bridge/status');
           const d = await r.json();
-          if (d.pcOnline) {
+          if (d.hostingerAutonomous) {
+            $('connDot').classList.add('pc');
+            $('connLabel').textContent = 'HOSTINGER H24';
+          } else if (d.pcOnline) {
             $('connDot').classList.add('pc');
             $('connLabel').textContent = 'PC-SWARM';
           } else {
             $('connDot').classList.remove('pc');
-            $('connLabel').textContent = 'CLOUD';
+            $('connLabel').textContent = 'HOSTINGER H24';
           }
         } catch {}
       }

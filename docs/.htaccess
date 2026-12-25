@@ -1,8 +1,14 @@
 AddType application/vnd.android.package-archive .apk
+
+RewriteEngine On
+RewriteRule ^private(/.*)?$ - [F,L]
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^api/(.*)$ api.php?route=$1 [QSA,L]
+
 <IfModule mod_headers.c>
   Header always unset Permissions-Policy
   Header always set Permissions-Policy "camera=(self), microphone=(self), geolocation=(self)"
-  <FilesMatch "\.(html|js|css|json)$">
+  <FilesMatch "\.(html|js|css|json|php)$">
     Header always set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>
   <FilesMatch "\.apk$">
