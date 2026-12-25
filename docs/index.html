@@ -223,6 +223,32 @@
       color: var(--gold); font-size: 0.74rem; text-decoration: none; font-weight: 600;
     }
     #btnInstall { color: var(--ok); }
+    #btn360 { color: var(--cyan); border: 1px solid rgba(0, 229, 255, 0.35); background: rgba(0, 229, 255, 0.08); }
+    #panel360 {
+      position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+      background: rgba(2, 4, 10, 0.88); backdrop-filter: blur(12px); padding: 18px;
+    }
+    .p360-card {
+      width: min(440px, 100%); max-height: 86vh; overflow-y: auto; border-radius: 18px; padding: 18px;
+      background: #070b14; border: 1px solid rgba(0, 229, 255, 0.35); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.75);
+      color: var(--ink); font-size: 0.84rem;
+    }
+    .p360-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .p360-head strong { letter-spacing: 0.14em; color: var(--cyan); font-size: 0.86rem; }
+    .p360-close { background: transparent; border: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; padding: 4px 8px; }
+    .p360-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+    .p360-btn {
+      padding: 10px 8px; border-radius: 11px; border: 1px solid rgba(240, 170, 70, 0.3);
+      background: rgba(240, 170, 70, 0.08); color: var(--ink); font-size: 0.74rem; font-weight: 600;
+      cursor: pointer; text-align: center; line-height: 1.25;
+    }
+    .p360-btn.on { border-color: rgba(74, 222, 128, 0.6); background: rgba(74, 222, 128, 0.14); color: #86efac; }
+    .p360-llms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .p360-pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.7rem;
+      border: 1px solid rgba(0, 229, 255, 0.35); background: rgba(0, 229, 255, 0.1); color: var(--cyan);
+    }
+    .p360-meta { color: var(--muted); font-size: 0.72rem; line-height: 1.45; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -271,14 +297,36 @@
     <button id="btnVision" class="dock-btn" type="button" title="Occhi Live: Fotocamera / Schermo">👁</button>
     <button id="btnChat" class="dock-btn" type="button">⌨ CHAT</button>
     <button id="btnMute" class="dock-btn" type="button" title="Voce ON/OFF">🔊</button>
+    <button id="btn360" class="dock-btn hidden" type="button" title="Controllo 360° APK & App LLM">⚡ 360°</button>
     <button id="btnAssistant" class="dock-btn hidden" type="button" title="Imposta NEURALOG come assistente Android">⚙ ASSISTENTE</button>
     <button id="btnInstall" class="dock-btn hidden" type="button">+ APP</button>
   </nav>
 
-  <script src="./config.js?v=21.1"></script>
-  <script src="./neuralog_device_bridge.js?v=21.1"></script>
-  <script src="./neuralog_voice_engine.js?v=21.1"></script>
-  <script src="./neuralog_core3d.js?v=21.1"></script>
+  <div id="panel360" class="hidden" role="dialog" aria-label="Pannello Controllo 360° NEURALOG">
+    <div class="p360-card">
+      <div class="p360-head">
+        <strong>⚡ NEURALOG STARK-OS 360°</strong>
+        <button id="p360Close" class="p360-close" type="button">✕</button>
+      </div>
+      <div id="p360Status" class="p360-meta">Scansione telefono e app LLM in corso…</div>
+      <div class="p360-grid">
+        <button id="p360Assistant" class="p360-btn" type="button">🎙 Assistente Predefinito</button>
+        <button id="p360Access" class="p360-btn" type="button">🤖 Accessibilità 360°</button>
+        <button id="p360Notif" class="p360-btn" type="button">📬 Notifiche Gmail/WA</button>
+        <button id="p360Overlay" class="p360-btn" type="button">🪟 Overlay & Sistema</button>
+      </div>
+      <div class="p360-meta"><strong>LLM AI rilevate sul telefono:</strong></div>
+      <div id="p360Llms" class="p360-llms"></div>
+      <div class="p360-meta" style="margin-top:12px;">
+        Comandi rapidi vocali/chat: <em>"Apri Gmail"</em>, <em>"Leggi le mie e-mail"</em>, <em>"Leggi notifiche Gmail"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Accendi la torcia"</em>, <em>"Volume al 70%"</em>, <em>"Quali LLM ho?"</em>.
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js?v=22.0"></script>
+  <script src="./neuralog_device_bridge.js?v=22.0"></script>
+  <script src="./neuralog_voice_engine.js?v=22.0"></script>
+  <script src="./neuralog_core3d.js?v=22.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -551,6 +599,7 @@
         isSpeaking = false;
         clearInterval(speakingSimTimer);
         window.NeuralogVoice?.stopAudio?.();
+        try { window.NeuralogAndroid?.stopSpeak?.(); } catch {}
         if (currentAudioEl) {
           try { currentAudioEl.pause(); currentAudioEl.currentTime = 0; } catch {}
           currentAudioEl = null;
@@ -698,6 +747,17 @@
       }
 
       function speakBrowserFemale(clean, done) {
+        // PRIORITY 1: Native Android APK TextToSpeech (100% audible even offline / WebView without speechSynthesis!)
+        if (window.NeuralogAndroid?.speak) {
+          try {
+            const ok = window.NeuralogAndroid.speak(clean.slice(0, 1200), lastDetectedLang || 'it');
+            if (ok) {
+              const estMs = Math.min(22000, Math.max(2000, clean.length * 68));
+              setTimeout(done, estMs);
+              return;
+            }
+          } catch {}
+        }
         if (!('speechSynthesis' in window)) return done();
         try {
           const u = new SpeechSynthesisUtterance(clean.slice(0, 900));
@@ -868,13 +928,20 @@
               if (!chatMuted) {
                 isBusy = false;
                 let aUrl = null;
-                if (IS_LOCAL) {
-                  try {
-                    const tr = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) });
-                    if (tr.ok) { const td = await tr.json(); if (td?.ok && td.audioUrl) aUrl = td.audioUrl; }
-                  } catch {}
-                }
-                speakReply(devRes.reply, aUrl, null, null);
+                let aB64 = null;
+                let aMime = 'audio/mpeg';
+                try {
+                  const ttsPromise = IS_LOCAL
+                    ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) })
+                    : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) });
+                  const tr = await Promise.race([ttsPromise, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 3500))]);
+                  if (tr?.ok) {
+                    const td = await tr.json();
+                    if (td?.ok && td.audioUrl) aUrl = td.audioUrl;
+                    if (td?.audioBase64) { aB64 = td.audioBase64; aMime = td.audioMime || 'audio/mpeg'; }
+                  }
+                } catch {}
+                speakReply(devRes.reply, aUrl, aB64, aMime);
               }
               return;
             }
@@ -1218,6 +1285,17 @@
               onToolCall: async (name, args) => {
                 const q = String(args?.query || '').trim();
                 if (!q) return 'Nessuna richiesta.';
+                // CRITICAL FIX: Run on-device commands FIRST (open Gmail, flashlight, ask ChatGPT, read notifications, etc.)
+                if (window.NeuralogDevice?.tryInstantClientCommand) {
+                  try {
+                    const devRes = await window.NeuralogDevice.tryInstantClientCommand(q, {
+                      isLocal: IS_LOCAL,
+                      apiFetch,
+                      onSpeak: (alertTxt) => { if (!chatMuted) speakReply(alertTxt, null, null, null); },
+                    });
+                    if (devRes?.handled) return String(devRes.reply || 'Fatto.');
+                  } catch {}
+                }
                 const r = IS_LOCAL
                   ? await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q, audio: false, channel: 'live-tool' }) })
                   : await apiFetch('/api/chat', { method: 'POST', body: JSON.stringify({ message: q, audio: false, channel: 'live-tool' }) });
@@ -1340,12 +1418,63 @@
         }
       }
 
-      // Native Android APK permission callback hook
+      // Native Android APK permission callback hook + STARK-OS 360° Panel
       window.addEventListener('neuralog-mic-granted', () => {
         if (!voiceH24Active && !startingVoice) {
           startVoiceH24(true);
         }
       });
+      window.addEventListener('neuralog-speak-now', (ev) => {
+        const t = ev?.detail?.text;
+        if (t && !chatMuted) {
+          setChatOpen(true);
+          $('replyText').classList.remove('placeholder');
+          $('replyText').textContent = t;
+          speakReply(t, null, null, null);
+        }
+      });
+
+      function refresh360Panel() {
+        if (!window.NeuralogAndroid?.isNativeApp?.()) return;
+        let tel = {};
+        try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
+        $('p360Status').textContent = `${tel.model || 'Android'} · Android ${tel.android || ''} · APK ${tel.version || '22.0'} · Batteria ${tel.batteryPct ?? '?'}% · RAM libera ${tel.ramFreeMb ?? '?'} MB · Voce nativa: ${tel.ttsReady ? 'ON' : 'OFF'}`;
+        $('p360Access').classList.toggle('on', Boolean(tel.accessibilityEnabled));
+        $('p360Access').textContent = tel.accessibilityEnabled ? '✅ Accessibilità 360°' : '🤖 Accessibilità 360°';
+        $('p360Notif').classList.toggle('on', Boolean(tel.notificationAccessEnabled));
+        $('p360Notif').textContent = tel.notificationAccessEnabled ? '✅ Notifiche Gmail/WA' : '📬 Notifiche Gmail/WA';
+        $('p360Overlay').classList.toggle('on', Boolean(tel.overlayEnabled));
+        $('p360Overlay').textContent = tel.overlayEnabled ? '✅ Overlay Attivo' : '🪟 Overlay & Sistema';
+        const box = $('p360Llms');
+        box.innerHTML = '';
+        const list = Array.isArray(tel.installedLlms) ? tel.installedLlms : [];
+        if (!list.length) {
+          box.innerHTML = '<span class="p360-meta">Nessuna app LLM esterna rilevata (Gemini/ChatGPT/Claude…).</span>';
+        } else {
+          for (const item of list) {
+            const sp = document.createElement('button');
+            sp.type = 'button';
+            sp.className = 'p360-pill';
+            sp.textContent = item.name;
+            sp.addEventListener('click', () => {
+              window.NeuralogAndroid.openApp(item.pkg || item.id);
+            });
+            box.appendChild(sp);
+          }
+        }
+      }
+      if (window.NeuralogAndroid?.isNativeApp?.()) {
+        $('btn360')?.classList.remove('hidden');
+        $('btn360')?.addEventListener('click', () => {
+          refresh360Panel();
+          $('panel360')?.classList.remove('hidden');
+        });
+        $('p360Close')?.addEventListener('click', () => $('panel360')?.classList.add('hidden'));
+        $('p360Assistant')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('assistant'));
+        $('p360Access')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('accessibility'));
+        $('p360Notif')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('notifications'));
+        $('p360Overlay')?.addEventListener('click', () => window.NeuralogAndroid.openPermissionSettings('overlay'));
+      }
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
       $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));
