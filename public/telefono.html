@@ -687,7 +687,7 @@
         const p = fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean, lang: lastDetectedLang || 'auto' }),
+          body: JSON.stringify({ text: clean, voice: 'it-IT-IsabellaNeural', lang: 'it' }),
         }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         audioQueue.push({ p, text: clean });
         drainAudioQueue(gen);
@@ -739,7 +739,7 @@
 
       function restoreIdleOrListeningStatus() {
         if (voiceH24Active) {
-          setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · GROQ POLIGLOTTA', 'listening');
+          setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
         } else {
           setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
         }
@@ -784,23 +784,39 @@
           };
           const wd = setTimeout(finish, maxMs);
 
-          const playSrc = audioUrl || (audioBase64 ? `data:${audioMime || 'audio/mpeg'};base64,${audioBase64}` : null);
-          if (playSrc) {
+          const playNow = (src) => {
             if (window.NeuralogVoice?.playAudioSrc) {
-              currentAudioEl = window.NeuralogVoice.playAudioSrc(playSrc, {
+              currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
                 onEnd: finish,
                 onError: () => { currentAudioEl = null; speakBrowserFemale(clean, finish); },
               });
             } else {
-              const audio = new Audio(playSrc);
+              const audio = new Audio(src);
               currentAudioEl = audio;
               audio.onended = finish;
               audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(clean, finish); };
               audio.play().catch(() => speakBrowserFemale(clean, finish));
             }
+          };
+
+          const playSrc = audioUrl || (audioBase64 ? `data:${audioMime || 'audio/mpeg'};base64,${audioBase64}` : null);
+          if (playSrc) {
+            playNow(playSrc);
             return;
           }
-          speakBrowserFemale(clean, finish);
+          // Always try locked Italian neural voice (it-IT-IsabellaNeural) before system TTS fallback
+          const ttsP = IS_LOCAL
+            ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean.slice(0, 900), voice: 'it-IT-IsabellaNeural', lang: 'it' }) })
+            : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: clean.slice(0, 900), voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
+          Promise.race([ttsP, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 9000))])
+            .then((r) => (r && r.ok ? r.json() : null))
+            .then((td) => {
+              if (myGen !== queueGen || settled) return;
+              const fetchedSrc = td?.ok ? (td.audioUrl || (td.audioBase64 ? `data:${td.audioMime || 'audio/mpeg'};base64,${td.audioBase64}` : null)) : null;
+              if (fetchedSrc) playNow(fetchedSrc);
+              else speakBrowserFemale(clean, finish);
+            })
+            .catch(() => { if (myGen === queueGen && !settled) speakBrowserFemale(clean, finish); });
         });
       }
 
@@ -1004,9 +1020,9 @@
                 let aMime = 'audio/mpeg';
                 try {
                   const ttsPromise = IS_LOCAL
-                    ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) })
-                    : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: devRes.reply, lang: lastDetectedLang || 'auto' }) });
-                  const tr = await Promise.race([ttsPromise, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 3500))]);
+                    ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: devRes.reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) })
+                    : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: devRes.reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
+                  const tr = await Promise.race([ttsPromise, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 9000))]);
                   if (tr?.ok) {
                     const td = await tr.json();
                     if (td?.ok && td.audioUrl) aUrl = td.audioUrl;
@@ -1101,7 +1117,7 @@
                 let audioUrl = d.audioUrl || null;
                 if (!audioUrl) {
                   try {
-                    const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply, lang: lastDetectedLang || 'auto' }) });
+                    const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
                     if (tRes.ok) {
                       const td = await tRes.json();
                       if (td?.ok && td.audioUrl) audioUrl = td.audioUrl;
@@ -1155,7 +1171,7 @@
               let audioMime = d.audioMime || 'audio/mpeg';
               if (!d.audioUrl && !audioB64) {
                 try {
-                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply, lang: lastDetectedLang || 'auto' }) });
+                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
                   if (tRes.ok) {
                     const td = await tRes.json();
                     if (td?.audioBase64) { audioB64 = td.audioBase64; audioMime = td.audioMime || 'audio/mpeg'; }
@@ -1172,7 +1188,7 @@
         } finally {
           isBusy = false;
           if (voiceH24Active) {
-            setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · GROQ POLIGLOTTA', 'listening');
+            setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
             if (!window.NeuralogVoice?.isVadActive?.() && !window.NeuralogVoice?.isLiveActive?.()) scheduleListenRestart(280);
           } else {
             setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
@@ -1330,8 +1346,8 @@
         setStatus('◈ ATTIVAZIONE MICROFONO...', 'listening');
 
         try {
-          // v20.0 PRIMARY: Native Audio-to-Audio Full-Duplex (Gemini 3.1 Flash Live via Ephemeral Token)
-          if (window.NeuralogVoice?.startLiveDuplex) {
+          // v29.2 SINGLE-VOICE: use Gemini Live only in simultaneous translator mode; normal assistant uses Groq Whisper -> it-IT-IsabellaNeural MP3
+          if (liveMode === 'translate' && window.NeuralogVoice?.startLiveDuplex) {
             const liveRes = await window.NeuralogVoice.startLiveDuplex({
               isLocal: IS_LOCAL,
               apiFetch,
@@ -1384,7 +1400,7 @@
                 setStatus('◈ PASSO A GROQ POLIGLOTTA...', 'listening');
                 const fb = await startGroqVadFallback();
                 if (!fb?.ok) setMicUiOff(`⚠ ${fb?.message || 'MICROFONO NON DISPONIBILE'}`);
-                else setStatus('● IN ASCOLTO · GROQ POLIGLOTTA', 'listening');
+                else setStatus('● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
               },
             });
 
@@ -1417,7 +1433,7 @@
                 $('btnVoice').textContent = '● IN ASCOLTO';
                 $('micMeter')?.classList.remove('hidden');
                 window.NeuralogDevice?.acquireWakeLock?.();
-                setStatus(vadRes.audioState === 'suspended' ? 'DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO' : '● IN ASCOLTO · GROQ POLIGLOTTA', vadRes.audioState === 'suspended' ? 'idle' : 'listening');
+                setStatus(vadRes.audioState === 'suspended' ? 'DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO' : '● IN ASCOLTO · VOCE ISABELLA IT', vadRes.audioState === 'suspended' ? 'idle' : 'listening');
                 return;
               }
               showMicDiagnosticError(vadRes);
@@ -1437,7 +1453,7 @@
               if (vadRes.audioState === 'suspended') {
                 setStatus('DOPPIO TAP SUL LOGO · SBLOCCA MICROFONO', 'idle');
               } else {
-                setStatus('● IN ASCOLTO · GROQ POLIGLOTTA', 'listening');
+                setStatus('● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
               }
               return;
             }
