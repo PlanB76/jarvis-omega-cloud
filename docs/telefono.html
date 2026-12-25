@@ -102,7 +102,7 @@
       letter-spacing: 0.06em;
     }
 
-    /* Main Minimal Full-Viewport Stage */
+    /* Main Unified Dual-Active Full-Viewport Stage (3D Core + H24 Listening + Writing ALWAYS simultaneous) */
     #stage {
       position: relative;
       width: 100%;
@@ -110,13 +110,8 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding: env(safe-area-inset-top, 18px) 20px calc(env(safe-area-inset-bottom, 16px) + 74px);
-      transition: padding 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.mode-chat #stage {
       justify-content: flex-start;
-      padding-top: calc(env(safe-area-inset-top, 12px) + 18px);
+      padding: calc(env(safe-area-inset-top, 10px) + 14px) 18px calc(env(safe-area-inset-bottom, 14px) + 74px);
     }
 
     /* Living 3D Neuralog Core */
@@ -126,26 +121,19 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
     }
     #coreCanvas {
-      width: min(82vw, 430px);
-      height: min(82vw, 430px);
-      max-height: 58dvh;
-      max-width: 58dvh;
+      width: clamp(160px, 30dvh, 250px);
+      height: clamp(160px, 30dvh, 250px);
       display: block;
       cursor: pointer;
       touch-action: none;
-      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1), height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.mode-chat #coreCanvas {
-      width: 170px;
-      height: 170px;
     }
     @media (max-width: 600px) {
-      body.mode-chat #coreCanvas {
-        width: 132px;
-        height: 132px;
+      #coreCanvas {
+        width: clamp(128px, 24dvh, 175px);
+        height: clamp(128px, 24dvh, 175px);
       }
     }
 
@@ -203,24 +191,18 @@
       box-shadow: 0 0 8px var(--ok);
     }
 
-    /* Minimal Chat Panel (ONLY visible in Chat Mode) */
+    /* Always-Active Command Line & Response Panel (simultaneous with H24 Listening) */
     #chatZone {
       width: 100%;
       max-width: 720px;
-      margin-top: 18px;
+      margin-top: 14px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
       flex: 1;
       min-height: 0;
-      opacity: 0;
-      transform: translateY(14px);
-      pointer-events: none;
-      transition: opacity 0.35s ease, transform 0.35s ease;
-    }
-    body.mode-chat #chatZone {
       opacity: 1;
-      transform: translateY(0);
+      transform: none;
       pointer-events: auto;
     }
     #cmdForm {
@@ -362,7 +344,7 @@
     }
   </style>
 </head>
-<body class="mode-voice">
+<body class="mode-dual">
   <!-- Tiny connection indicator + discreet NCM 3D link -->
   <div id="connDot" title="Stato connessione Neuralog">
     <a href="./ncm.html" style="color:inherit;text-decoration:none;opacity:.85;margin-right:8px;letter-spacing:.16em;">NCM</a>
@@ -384,27 +366,26 @@
     <div id="coreWrap">
       <canvas id="coreCanvas" aria-label="NEURALOG 3D Core"></canvas>
       <div id="wordmark">NEURALOG</div>
-      <div id="statusLine">TOCCA IL NUCLEO · VOCE H24</div>
+      <div id="statusLine">TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA</div>
     </div>
 
-    <!-- Simple Command Line + Response Zone (Chat Mode ONLY) -->
+    <!-- Command Line + Response Zone (ALWAYS visible & simultaneous with H24 Listening) -->
     <section id="chatZone">
       <form id="cmdForm" autocomplete="off">
-        <input id="cmdInput" type="text" placeholder="Scrivi a NEURALOG (OSINT · Drive · Deep Research · Swarm)..." />
+        <input id="cmdInput" type="text" placeholder="Parla o scrivi a NEURALOG (OSINT · Drive · Deep Research · Swarm)..." />
         <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
       </form>
       <div id="replyBox">
-        <div id="replyText" class="placeholder">In attesa di comando.</div>
+        <div id="replyText" class="placeholder">Doppia modalità attiva: puoi parlare e scrivere in contemporanea.</div>
         <div id="sourcesRow"></div>
       </div>
     </section>
   </main>
 
-  <!-- Minimal 2-Mode Dock -->
-  <nav id="dock" aria-label="Modalità">
-    <button id="btnModeVoice" class="dock-btn active" type="button">🎙 VOCE H24</button>
-    <button id="btnModeChat" class="dock-btn" type="button">⌨ CHAT</button>
-    <button id="btnMute" class="dock-btn hidden" type="button" title="Voce ON/OFF">🔊</button>
+  <!-- Minimal Dual-Active Dock -->
+  <nav id="dock" aria-label="Controlli voce">
+    <button id="btnModeVoice" class="dock-btn active" type="button">🎙 ASCOLTO H24</button>
+    <button id="btnMute" class="dock-btn" type="button" title="Voce ON/OFF">🔊</button>
   </nav>
 
   <script src="./config.js"></script>
@@ -417,8 +398,9 @@
       const TOKEN_KEY = 'jarvis_omega_cloud_token';
       let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
 
-      let mode = 'voice'; // 'voice' | 'chat'
+      const LISTEN_PREF_KEY = 'neuralog_listen_pref';
       let voiceH24Active = false;
+      let micAutoTried = false;
       let isBusy = false;
       let isSpeaking = false;
       let chatMuted = false;
@@ -440,14 +422,10 @@
         onTap: () => {
           if (isSpeaking) {
             stopSpeaking();
-            if (voiceH24Active) scheduleListenRestart(250);
+            if (voiceH24Active) scheduleListenRestart(200);
             return;
           }
-          if (mode === 'voice') {
-            toggleVoiceH24();
-          } else {
-            core?.pulseBurst();
-          }
+          toggleVoiceH24(true);
         },
       }) : null;
 
@@ -456,23 +434,6 @@
         el.textContent = text;
         el.className = visualState === 'idle' ? '' : visualState;
         core?.setState(visualState);
-      }
-
-      function setMode(next) {
-        mode = next;
-        document.body.classList.toggle('mode-voice', next === 'voice');
-        document.body.classList.toggle('mode-chat', next === 'chat');
-        $('btnModeVoice').classList.toggle('active', next === 'voice' && !voiceH24Active);
-        $('btnModeVoice').classList.toggle('mic-on', voiceH24Active);
-        $('btnModeChat').classList.toggle('active', next === 'chat');
-        $('btnMute').classList.toggle('hidden', next !== 'chat');
-        if (next === 'chat') {
-          stopVoiceH24(false);
-          setStatus('PRONTO · OSINT WEB + DRIVE', 'idle');
-          setTimeout(() => $('cmdInput')?.focus(), 220);
-        } else {
-          if (!voiceH24Active) setStatus('TOCCA IL NUCLEO · VOCE H24', 'idle');
-        }
       }
 
       // Unified Local/Cloud Failover API
@@ -581,8 +542,8 @@
               bargeStreak = 0;
             }
 
-            // Opt-in Double-Clap welcome routine (ONLY while VOCE H24 is ON and idle; zero hidden listening)
-            if (voiceH24Active && mode === 'voice' && !isSpeaking && !isBusy) {
+            // Opt-in Double-Clap welcome routine (ONLY while H24 listening is ON and idle; zero hidden listening)
+            if (voiceH24Active && !isSpeaking && !isBusy) {
               const nowMs = performance.now();
               if (peak > 228 && prevPeak < 155) {
                 if (lastClapMs > 0 && (nowMs - lastClapMs) >= 180 && (nowMs - lastClapMs) <= 580 && (nowMs - lastClapTriggerMs) > 5000) {
@@ -705,12 +666,10 @@
         setStatus('◈ RICERCA OSINT · DRIVE · SWARM...', 'osint');
         core?.pulseBurst();
 
-        if (!fromVoice) {
-          $('cmdInput').value = '';
-          $('replyText').classList.remove('placeholder');
-          $('replyText').textContent = 'Elaborazione in corso…';
-          $('sourcesRow').innerHTML = '';
-        }
+        if (!fromVoice) $('cmdInput').value = '';
+        $('replyText').classList.remove('placeholder');
+        $('replyText').textContent = fromVoice ? `« ${msg} »\n\nElaborazione in corso…` : 'Elaborazione in corso…';
+        $('sourcesRow').innerHTML = '';
 
         try {
           const res = await apiFetch('/api/chat', {
@@ -719,8 +678,8 @@
               message: msg,
               engine: 'auto',
               voiceOnly: fromVoice,
-              audio: fromVoice ? true : !chatMuted,
-              channel: fromVoice ? 'voice-h24' : 'minimal-chat',
+              audio: !chatMuted,
+              channel: fromVoice ? 'voice-h24' : 'dual-chat',
             }),
           });
           const d = await res.json();
@@ -734,55 +693,55 @@
           if (d.wordmark) $('wordmark').textContent = d.wordmark;
           if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
 
-          if (!fromVoice) {
-            $('replyText').textContent = reply;
-            const sRow = $('sourcesRow');
-            sRow.innerHTML = '';
-            for (const src of (d.sources || []).slice(0, 6)) {
-              if (!src?.url) continue;
-              const a = document.createElement('a');
-              a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
-              a.href = src.url;
-              a.target = '_blank';
-              a.rel = 'noopener noreferrer';
-              a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
-              sRow.appendChild(a);
-            }
+          // ALWAYS display reply + clickable sources regardless of voice or text input
+          $('replyText').textContent = reply;
+          const sRow = $('sourcesRow');
+          sRow.innerHTML = '';
+          for (const src of (d.sources || []).slice(0, 6)) {
+            if (!src?.url) continue;
+            const a = document.createElement('a');
+            a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
+            a.href = src.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
+            sRow.appendChild(a);
           }
 
-          if (fromVoice || !chatMuted) {
+          if (!chatMuted) {
             await speakReply(reply, d.audioUrl || null);
           }
         } catch (e) {
           const errTxt = 'Connessione temporaneamente non disponibile.';
-          if (!fromVoice) $('replyText').textContent = `${errTxt} (${e.message})`;
-          if (fromVoice) await speakReply(errTxt, null);
+          $('replyText').textContent = `${errTxt} (${e.message})`;
+          if (fromVoice && !chatMuted) await speakReply(errTxt, null);
         } finally {
           isBusy = false;
-          if (voiceH24Active && mode === 'voice') {
-            setStatus('● IN ASCOLTO H24', 'listening');
-            scheduleListenRestart(350);
+          if (voiceH24Active) {
+            setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
+            scheduleListenRestart(300);
           } else {
-            setStatus(mode === 'voice' ? 'TOCCA IL NUCLEO · VOCE H24' : 'PRONTO · OSINT WEB + DRIVE', 'idle');
+            setStatus('TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA', 'idle');
           }
         }
       }
 
-      // Continuous H24 Hands-Free Voice Loop (Explicit User Activation + Transparent Indicator)
-      function scheduleListenRestart(delayMs = 450) {
+      // Continuous H24 Hands-Free Voice Loop (Always simultaneous with typing!)
+      function scheduleListenRestart(delayMs = 380) {
         clearTimeout(restartTimer);
-        if (!voiceH24Active || mode !== 'voice' || isBusy || isSpeaking) return;
+        if (!voiceH24Active || isBusy || isSpeaking) return;
         restartTimer = setTimeout(startRecognitionOnce, delayMs);
       }
 
       function startRecognitionOnce() {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
-          setStatus('USA MODALITÀ CHAT · BROWSER SENZA MICROFONO', 'idle');
+          setStatus('SCRITTURA ATTIVA · BROWSER SENZA MICROFONO', 'idle');
           voiceH24Active = false;
+          $('btnModeVoice').classList.remove('mic-on');
           return;
         }
-        if (!voiceH24Active || mode !== 'voice' || isBusy || isSpeaking) return;
+        if (!voiceH24Active || isBusy || isSpeaking) return;
 
         try {
           if (recognition) { try { recognition.abort(); } catch {} }
@@ -792,7 +751,7 @@
           recognition.interimResults = true;
 
           recognition.onstart = () => {
-            setStatus('● IN ASCOLTO H24', 'listening');
+            setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
           };
 
           recognition.onresult = (ev) => {
@@ -815,38 +774,45 @@
             if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
               voiceH24Active = false;
               $('btnModeVoice').classList.remove('mic-on');
+              $('btnModeVoice').textContent = '🎙 ASCOLTO H24';
               stopMicMeter();
-              setStatus('CONSENTI IL MICROFONO PER VOCE H24', 'idle');
+              setStatus('CONSENTI MICROFONO PER ASCOLTO H24 · PUOI SCRIVERE', 'idle');
             }
           };
 
           recognition.onend = () => {
-            if (voiceH24Active && mode === 'voice' && !isBusy && !isSpeaking) {
-              scheduleListenRestart(350);
+            if (voiceH24Active && !isBusy && !isSpeaking) {
+              scheduleListenRestart(300);
             }
           };
 
           recognition.start();
         } catch {
-          scheduleListenRestart(900);
+          scheduleListenRestart(800);
         }
       }
 
-      async function toggleVoiceH24() {
-        if (voiceH24Active) {
-          stopVoiceH24(true);
-          return;
-        }
-        // Unlock audio context / SpeechSynthesis on mobile user gesture
+      async function startVoiceH24(userTriggered = false) {
+        if (voiceH24Active) return;
+        if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'on');
         try {
           if ('speechSynthesis' in window) window.speechSynthesis.resume();
         } catch {}
         voiceH24Active = true;
         $('btnModeVoice').classList.add('mic-on');
-        $('btnModeVoice').textContent = '● IN ASCOLTO';
-        setStatus('● IN ASCOLTO H24', 'listening');
+        $('btnModeVoice').textContent = '● IN ASCOLTO H24';
+        setStatus('● IN ASCOLTO H24 · SCRIVI O PARLA', 'listening');
         await startMicMeter();
         startRecognitionOnce();
+      }
+
+      async function toggleVoiceH24(userTriggered = false) {
+        if (voiceH24Active) {
+          if (userTriggered) localStorage.setItem(LISTEN_PREF_KEY, 'off');
+          stopVoiceH24(true);
+          return;
+        }
+        await startVoiceH24(userTriggered);
       }
 
       function stopVoiceH24(resetStatus = true) {
@@ -859,20 +825,35 @@
           recognition = null;
         }
         $('btnModeVoice').classList.remove('mic-on');
-        $('btnModeVoice').textContent = '🎙 VOCE H24';
-        if (resetStatus) setStatus('TOCCA IL NUCLEO · VOCE H24', 'idle');
+        $('btnModeVoice').textContent = '🎙 ASCOLTO H24';
+        if (resetStatus) setStatus('ASCOLTO IN PAUSA · PUOI SCRIVERE O RIATTIVARE', 'idle');
+      }
+
+      async function autoArmListening() {
+        if (micAutoTried) return;
+        micAutoTried = true;
+        const pref = localStorage.getItem(LISTEN_PREF_KEY);
+        if (pref === 'off') return;
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          setStatus('SCRITTURA ATTIVA · BROWSER SENZA MICROFONO', 'idle');
+          return;
+        }
+        try {
+          if (navigator.permissions?.query) {
+            const p = await navigator.permissions.query({ name: 'microphone' });
+            if (p.state === 'granted') {
+              await startVoiceH24(false);
+              return;
+            }
+          }
+        } catch {}
+        // Respect browser permission policy: show transparent CTA and arm on first user click on stage/core/mic button
+        setStatus('TOCCA IL NUCLEO O 🎙 · ASCOLTO + SCRITTURA', 'idle');
       }
 
       // Wire Dock & Form Events
-      $('btnModeVoice').addEventListener('click', () => {
-        if (mode !== 'voice') {
-          setMode('voice');
-          toggleVoiceH24();
-        } else {
-          toggleVoiceH24();
-        }
-      });
-      $('btnModeChat').addEventListener('click', () => setMode('chat'));
+      $('btnModeVoice').addEventListener('click', () => toggleVoiceH24(true));
       $('btnMute').addEventListener('click', () => {
         chatMuted = !chatMuted;
         $('btnMute').textContent = chatMuted ? '🔇' : '🔊';
@@ -907,6 +888,8 @@
           $('pinInput').value = '';
           $('pinGate').classList.add('hidden');
           checkConnectionStatus();
+          syncActivePersona();
+          autoArmListening();
         } catch (err) {
           $('pinErr').textContent = err.message;
         }
@@ -929,6 +912,7 @@
       } else {
         checkConnectionStatus();
         syncActivePersona();
+        autoArmListening();
       }
       setInterval(() => { if (IS_LOCAL || token) checkConnectionStatus(); }, 45000);
     })();
