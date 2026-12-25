@@ -211,7 +211,7 @@
     <div id="coreWrap">
       <canvas id="coreCanvas" aria-label="NEURALOG 3D Interactive Core"></canvas>
       <div id="wordmark">NEURALOG</div>
-      <div id="statusLine">TOCCA IL LOGO · ASCOLTO ATTIVO</div>
+      <div id="statusLine">DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO</div>
     </div>
 
     <section id="chatZone">
@@ -279,9 +279,13 @@
         $('btnInstall').classList.add('hidden');
       });
 
-      // Living 3D Neuralog Core — Click/Tap activates Active Listening (or interrupts speaking!)
+      // Living 3D Neuralog Core — Double-Click / Double-Tap activates Active Listening (single tap pulses!)
       const core = window.NeuralogCore3D ? window.NeuralogCore3D($('coreCanvas'), {
         onTap: () => {
+          unlockAudio();
+          core?.pulseBurst();
+        },
+        onDoubleTap: () => {
           unlockAudio();
           if (isSpeaking) {
             stopSpeaking();
@@ -598,7 +602,7 @@
             setStatus('● IN ASCOLTO · PARLA O SCRIVI', 'listening');
             scheduleListenRestart(280);
           } else {
-            setStatus('TOCCA IL LOGO · ASCOLTO ATTIVO', 'idle');
+            setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
           }
         }
       }
@@ -680,7 +684,7 @@
           if (recognition) { try { recognition.abort(); } catch {} recognition = null; }
           $('btnVoice').classList.remove('mic-on');
           $('btnVoice').textContent = '🎙 ASCOLTO';
-          setStatus('TOCCA IL LOGO · ASCOLTO ATTIVO', 'idle');
+          setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
           return;
         }
         await startVoiceH24(userTriggered);

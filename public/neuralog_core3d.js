@@ -6,7 +6,7 @@
  * - 3 orthogonal gyroscopic orbital rings with telemetry ticks
  * - Real-time voice/audio reactivity via setAudioLevel(0..1)
  * - Smooth state transitions: 'idle' | 'listening' | 'osint' | 'thinking' | 'speaking'
- * - Touch/Mouse drag-to-orbit with physical inertia + tap callback
+ * - Touch/Mouse drag-to-orbit with physical inertia + tap / double-tap callbacks
  */
 (function () {
   const PALETTES = {
@@ -82,6 +82,7 @@
     if (!canvas) return null;
     const ctx = canvas.getContext('2d');
     const onTap = typeof opts.onTap === 'function' ? opts.onTap : null;
+    const onDoubleTap = typeof opts.onDoubleTap === 'function' ? opts.onDoubleTap : null;
 
     let state = 'idle';
     let activePersona = 'neuralog';
@@ -104,6 +105,9 @@
     let dragMoved = 0;
     let lastPX = 0;
     let lastPY = 0;
+    let lastTapTs = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
 
     // Color state (lerped smoothly at 60fps)
     const curPal = {
@@ -192,7 +196,18 @@
       lastPY = p.y;
     };
     const up = () => {
-      if (dragging && dragMoved < 8 && onTap) onTap();
+      if (dragging && dragMoved < 14) {
+        const now = performance.now();
+        if (lastTapTs > 0 && (now - lastTapTs) <= 380 && Math.hypot(lastPX - lastTapX, lastPY - lastTapY) < 42) {
+          lastTapTs = 0;
+          if (onDoubleTap) onDoubleTap();
+        } else {
+          lastTapTs = now;
+          lastTapX = lastPX;
+          lastTapY = lastPY;
+          if (onTap) onTap();
+        }
+      }
       dragging = false;
     };
     canvas.addEventListener('pointerdown', down);
