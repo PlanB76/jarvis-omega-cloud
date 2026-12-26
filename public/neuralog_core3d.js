@@ -42,11 +42,11 @@
 
   const PALETTES = {
     idle: {
-      primary: [240, 178, 84],
-      secondary: [0, 224, 255],
-      glow: [0, 168, 255],
-      iris: [70, 225, 255],
-      speed: 0.55,
+      primary: [238, 198, 132],   // Luxury Champagne Gold
+      secondary: [72, 206, 255],  // Deep Sapphire Cyan
+      glow: [52, 162, 232],
+      iris: [86, 224, 255],
+      speed: 0.48,
       browLift: 0.0,
       browTilt: 0.0,
     },
@@ -232,13 +232,18 @@
     uniform float uAudio;
     uniform float uLipOpen;
     uniform float uLipWidth;
+    uniform float uLipRound;
+    uniform float uLipFric;
     uniform float uLipEnergy;
     uniform float uBlink;
     uniform float uGazeX;
     uniform float uGazeY;
-    uniform float uBrowLift;
+    uniform float uBrowL;
+    uniform float uBrowR;
     uniform float uBrowTilt;
     uniform float uSmile;
+    uniform float uCheekRaise;
+    uniform float uEyeSquint;
     uniform float uVision;
     uniform float uYaw;
     uniform vec3 uPrimary;
@@ -357,15 +362,32 @@
     void main() {
       vec2 uv = vUv;
 
-      // 1. Expressive eyebrow UV lift/tilt
-      float browMaskL = exp(-dot((uv - BROW_L) / vec2(0.072, 0.030), (uv - BROW_L) / vec2(0.072, 0.030)));
-      float browMaskR = exp(-dot((uv - BROW_R) / vec2(0.072, 0.030), (uv - BROW_R) / vec2(0.072, 0.030)));
+      // 1. Asymmetric expressive eyebrows driven by prosody & state
+      vec2 bLd = (uv - BROW_L) / vec2(0.072, 0.030);
+      vec2 bRd = (uv - BROW_R) / vec2(0.072, 0.030);
+      float browMaskL = exp(-dot(bLd, bLd));
+      float browMaskR = exp(-dot(bRd, bRd));
       float tiltL = (uv.x - BROW_L.x) * 8.0 * uBrowTilt;
       float tiltR = -(uv.x - BROW_R.x) * 8.0 * uBrowTilt;
-      uv.y += browMaskL * (uBrowLift + tiltL);
-      uv.y += browMaskR * (uBrowLift + tiltR);
+      uv.y += browMaskL * (uBrowL + tiltL);
+      uv.y += browMaskR * (uBrowR + tiltR);
 
-      // 1b. Subtle warm smile corner lift (100% NaN-free!)
+      // 1b. Duchenne cheek raise + warm lower-eyelid squint (100% NaN-free!)
+      if (uCheekRaise > 0.005 || uEyeSquint > 0.005) {
+        float cLx = (uv.x - 0.382) / 0.068;
+        float cRx = (uv.x - 0.618) / 0.068;
+        float cY = (uv.y - 0.568) / 0.048;
+        float cheekMask = exp(-(cY * cY)) * (exp(-(cLx * cLx)) + exp(-(cRx * cRx)));
+        uv.y += cheekMask * uCheekRaise * 0.0068;
+
+        float sqLx = (uv.x - EYE_L.x) / 0.056;
+        float sqRx = (uv.x - EYE_R.x) / 0.056;
+        float sqY = (uv.y - 0.514) / 0.020;
+        float squintMask = exp(-(sqY * sqY)) * (exp(-(sqLx * sqLx)) + exp(-(sqRx * sqRx)));
+        uv.y += squintMask * uEyeSquint * 0.0042;
+      }
+
+      // 1c. Subtle warm smile corner lift (100% NaN-free!)
       if (uSmile > 0.01) {
         float scL = (uv.x - (MOUTH_X - MOUTH_HW)) / 0.048;
         float scR = (uv.x - (MOUTH_X + MOUTH_HW)) / 0.048;
@@ -374,20 +396,24 @@
         uv.y += smileMask * uSmile * 0.0085;
       }
 
-      // 2. Real-time articulated lip-sync (mouth opening + jaw/chin displacement)
+      // 2. Real-time formant-driven lip-sync (A/E/I/O/U/S/F visemes + jaw drop)
       float openAmt = clamp(uLipOpen, 0.0, 1.0);
-      float wScale = 1.0 + uLipWidth * 0.16;
+      float roundAmt = clamp(uLipRound, 0.0, 1.0);
+      float fricAmt = clamp(uLipFric, 0.0, 1.0);
+      // Rounded O/U narrows mouth horizontally; wide E/I stretches slightly
+      float wScale = clamp(1.0 + uLipWidth * 0.17 - roundAmt * 0.24, 0.72, 1.18);
       float dxM = uv.x - MOUTH_X;
       float effHW = MOUTH_HW * wScale;
       float nxM = dxM / effHW;
       float lineY = mouthCurveY(dxM);
 
-      // Smooth cosine aperture tapering gracefully to exact mouth corners (strictly NaN-free!)
+      // Rounded arch for O/U vs wider ellipse for A/E/I (strictly NaN-free!)
       float cosArch = max(0.0001, cos(clamp(nxM, -1.0, 1.0) * 1.5707963));
-      float archProfile = pow(cosArch, 0.72);
-      float maxOpen = openAmt * 0.044 * archProfile;
-      float upperShift = maxOpen * 0.24; // Upper lip lifts ~24%
-      float lowerShift = maxOpen * 0.76; // Lower lip & jaw drop ~76%
+      float archExp = mix(0.68, 1.12, roundAmt);
+      float archProfile = pow(cosArch, archExp);
+      float maxOpen = openAmt * (0.045 + roundAmt * 0.008) * archProfile;
+      float upperShift = maxOpen * (0.24 + roundAmt * 0.08);
+      float lowerShift = maxOpen * (0.76 - roundAmt * 0.08);
 
       float inMouthMask = 0.0;
       float mouthShadow = 0.0;
@@ -413,61 +439,64 @@
         }
         // Inside oral cavity (between parted lips)
         else if (uv.y >= topY && uv.y <= botY && absNx < 1.02) {
-          // Sample edge lip pixel gently blended at inner margin so seam looks organic
-          float innerTop = smoothstep(topY, topY + 0.0045 + 0.003 * openAmt, uv.y);
-          float innerBot = 1.0 - smoothstep(botY - 0.0055 - 0.003 * openAmt, botY, uv.y);
-          float innerHoriz = 1.0 - smoothstep(0.76, 1.0, absNx);
+          float innerTop = smoothstep(topY, topY + 0.0042 + 0.0028 * openAmt, uv.y);
+          float innerBot = 1.0 - smoothstep(botY - 0.0052 - 0.0028 * openAmt, botY, uv.y);
+          float innerHoriz = 1.0 - smoothstep(0.75, 1.0, absNx);
           inMouthMask = innerTop * innerBot * innerHoriz;
 
-          // Pull lip pixels right onto the edge of the cavity
           float midT = (uv.y - topY) / max(0.0005, botY - topY);
           uv.y = mix(lineY - 0.001, lineY + 0.002, step(0.5, midT));
-          // Slight subtle inward mouth corner curve
-          mouthShadow = (1.0 - inMouthMask) * 0.16 * openAmt;
+          mouthShadow = (1.0 - inMouthMask) * 0.18 * openAmt;
         }
       }
 
-      // Apply subtle horizontal width articulation near mouth corners
-      if (abs(uLipWidth) > 0.01) {
-        float wx = (uv.x - MOUTH_X) / 0.12;
-        float wy = (uv.y - MOUTH_Y) / 0.045;
+      // Horizontal lip corner articulation (O/U pucker pulls inward, E/I pulls slightly outward)
+      float hArtic = uLipWidth * 0.068 - roundAmt * 0.095;
+      if (abs(hArtic) > 0.005) {
+        float wx = (uv.x - MOUTH_X) / 0.115;
+        float wy = (uv.y - MOUTH_Y) / 0.044;
         float wMask = exp(-(wx * wx) - (wy * wy));
-        uv.x -= (uv.x - MOUTH_X) * uLipWidth * 0.065 * wMask;
+        uv.x -= (uv.x - MOUTH_X) * hArtic * wMask;
       }
 
       vec2 finalUv = clamp(uv, 0.002, 0.998);
       vec3 col = texture2D(uTex, finalUv).rgb;
 
-      // Blend realistic dark oral cavity + hint of upper teeth + subtle vocal energy glow
+      // Blend realistic dark oral cavity + upper teeth (enhanced slightly on fricatives S/F/V)
       if (inMouthMask > 0.001) {
         float topY = lineY - upperShift;
         float botY = lineY + lowerShift;
         float cavityV = clamp((vUv.y - topY) / max(0.001, botY - topY), 0.0, 1.0);
         float centerH = max(0.0001, 1.0 - clamp(abs(nxM), 0.0, 1.0));
 
-        // Deep realistic shaded oral interior
-        vec3 cavity = mix(vec3(0.09, 0.032, 0.036), vec3(0.035, 0.012, 0.018), smoothstep(0.15, 0.85, cavityV));
+        vec3 cavity = mix(vec3(0.088, 0.030, 0.034), vec3(0.028, 0.010, 0.015), smoothstep(0.16, 0.85, cavityV));
 
-        // Subtle warm-ivory upper tooth edge hint (only when speaking moderately wide)
-        float teethEnv = smoothstep(0.18, 0.55, openAmt) * smoothstep(0.04, 0.16, cavityV) * (1.0 - smoothstep(0.28, 0.44, cavityV));
+        float teethOpenGate = max(smoothstep(0.16, 0.50, openAmt), fricAmt * 0.82);
+        float teethEnv = teethOpenGate * smoothstep(0.03, 0.15, cavityV) * (1.0 - smoothstep(0.28 + fricAmt * 0.10, 0.44 + fricAmt * 0.08, cavityV));
         float teethArch = pow(centerH, 0.7) * (1.0 - smoothstep(0.62, 0.88, abs(nxM)));
         float toothSep = 0.94 + 0.06 * cos(nxM * 26.0);
-        vec3 teethCol = vec3(0.76, 0.70, 0.66) * toothSep * (0.65 + 0.35 * centerH);
-        cavity = mix(cavity, teethCol, teethEnv * teethArch * 0.42);
+        vec3 teethCol = vec3(0.80, 0.75, 0.71) * toothSep * (0.68 + 0.32 * centerH);
+        cavity = mix(cavity, teethCol, teethEnv * teethArch * (0.44 + fricAmt * 0.14));
 
-        // Very subtle soft tongue warmth at bottom back
-        float tongueEnv = smoothstep(0.58, 0.92, cavityV) * centerH;
+        // Soft tongue warmth at bottom back
+        float tongueEnv = smoothstep(0.58, 0.92, cavityV) * centerH * (1.0 - fricAmt * 0.5);
         cavity = mix(cavity, vec3(0.28, 0.11, 0.12), tongueEnv * 0.42);
 
-        // Subtle electronic vocal resonance glow inside mouth synchronized to voice energy
+        // Very restrained warm vocal depth sheen (luxury, never cartoonishly glowing)
         float gxM = nxM * 1.4;
         float gyM = (cavityV - 0.54) * 2.2;
         float glowCore = exp(-(gxM * gxM) - (gyM * gyM));
-        vec3 vocalGlow = mix(uPrimary, uSecondary, 0.35 + 0.3 * sin(uTime * 6.0));
-        cavity += vocalGlow * glowCore * (0.09 + 0.30 * uLipEnergy) * openAmt;
+        vec3 vocalGlow = mix(uPrimary, uSecondary, 0.35 + 0.25 * sin(uTime * 5.0));
+        cavity += vocalGlow * glowCore * (0.04 + 0.16 * uLipEnergy) * openAmt;
 
-        col = mix(col, cavity, inMouthMask * 0.96);
+        col = mix(col, cavity, inMouthMask * 0.97);
       }
+
+      // Luxury natural lower-lip specular sheen & cupid's bow highlight
+      float lxS = (vUv.x - MOUTH_X) / 0.052;
+      float lyS = (vUv.y - (lineY + lowerShift + 0.015)) / 0.0085;
+      float lipSheen = exp(-(lxS * lxS) - (lyS * lyS));
+      col += vec3(0.98, 0.91, 0.84) * lipSheen * (0.045 + 0.035 * uLipEnergy);
 
       // Soft lower lip shadow as jaw drops
       col *= (1.0 - mouthShadow);
@@ -526,7 +555,10 @@
         col += vec3(0.20, 0.96, 0.66) * scanBand * subjMask * 0.34 * uVision;
       }
 
-      // 6. Seamless floating alpha mask (dissolves portrait organically into pure void)
+      // 6. Luxury filmic color grading (gentle S-curve contrast without clipping highlights)
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
+
+      // 7. Seamless floating alpha mask (dissolves portrait organically into pure void)
       float ex = (vUv.x - 0.500) / 0.375;
       float ey = (vUv.y - 0.485) / 0.420;
       float er = sqrt(ex * ex + ey * ey);
@@ -674,6 +706,8 @@
       uBreath: gl.getUniformLocation(prog, 'uBreath'),
       uLipOpen: gl.getUniformLocation(prog, 'uLipOpen'),
       uLipWidth: gl.getUniformLocation(prog, 'uLipWidth'),
+      uLipRound: gl.getUniformLocation(prog, 'uLipRound'),
+      uLipFric: gl.getUniformLocation(prog, 'uLipFric'),
       uLipEnergy: gl.getUniformLocation(prog, 'uLipEnergy'),
       uZoom: gl.getUniformLocation(prog, 'uZoom'),
       uTime: gl.getUniformLocation(prog, 'uTime'),
@@ -681,9 +715,12 @@
       uBlink: gl.getUniformLocation(prog, 'uBlink'),
       uGazeX: gl.getUniformLocation(prog, 'uGazeX'),
       uGazeY: gl.getUniformLocation(prog, 'uGazeY'),
-      uBrowLift: gl.getUniformLocation(prog, 'uBrowLift'),
+      uBrowL: gl.getUniformLocation(prog, 'uBrowL'),
+      uBrowR: gl.getUniformLocation(prog, 'uBrowR'),
       uBrowTilt: gl.getUniformLocation(prog, 'uBrowTilt'),
       uSmile: gl.getUniformLocation(prog, 'uSmile'),
+      uCheekRaise: gl.getUniformLocation(prog, 'uCheekRaise'),
+      uEyeSquint: gl.getUniformLocation(prog, 'uEyeSquint'),
       uVision: gl.getUniformLocation(prog, 'uVision'),
       uPrimary: gl.getUniformLocation(prog, 'uPrimary'),
       uSecondary: gl.getUniformLocation(prog, 'uSecondary'),
@@ -718,6 +755,8 @@
         gl.uniform1f(locs.uBreath, u.breath);
         gl.uniform1f(locs.uLipOpen, u.lipOpen);
         gl.uniform1f(locs.uLipWidth, u.lipWidth);
+        gl.uniform1f(locs.uLipRound, u.lipRound);
+        gl.uniform1f(locs.uLipFric, u.lipFric);
         gl.uniform1f(locs.uLipEnergy, u.lipEnergy);
         gl.uniform1f(locs.uZoom, u.zoom);
         gl.uniform1f(locs.uTime, u.time);
@@ -725,9 +764,12 @@
         gl.uniform1f(locs.uBlink, u.blink);
         gl.uniform1f(locs.uGazeX, u.gazeX);
         gl.uniform1f(locs.uGazeY, u.gazeY);
-        gl.uniform1f(locs.uBrowLift, u.browLift);
+        gl.uniform1f(locs.uBrowL, u.browL);
+        gl.uniform1f(locs.uBrowR, u.browR);
         gl.uniform1f(locs.uBrowTilt, u.browTilt);
         gl.uniform1f(locs.uSmile, u.smile);
+        gl.uniform1f(locs.uCheekRaise, u.cheekRaise);
+        gl.uniform1f(locs.uEyeSquint, u.eyeSquint);
         gl.uniform1f(locs.uVision, u.vision);
         gl.uniform3fv(locs.uPrimary, u.primary);
         gl.uniform3fv(locs.uSecondary, u.secondary);
@@ -793,11 +835,15 @@
       browTilt: 0,
     };
 
-    // Real-time facial animation state
+    // Real-time formant facial animation state (100% AUDIO-LOCKED — zero fake pre-speech motion!)
     let targetAudio = 0, smoothAudio = 0;
     let targetLipOpen = 0, smoothLipOpen = 0;
     let targetLipWidth = 0, smoothLipWidth = 0;
+    let targetLipRound = 0, smoothLipRound = 0;
+    let targetLipFric = 0, smoothLipFric = 0;
     let targetLipEnergy = 0, smoothLipEnergy = 0;
+    let prevEnergyForProsody = 0, lastEmphasisTs = 0, speakingActiveMs = 0, lastPauseBlinkTs = 0;
+    let browEmphasisL = 0, browEmphasisR = 0, cheekRaise = 0, eyeSquint = 0;
     let visionActive = false, smoothVision = 0;
 
     // Gaze & head tracking
@@ -982,22 +1028,45 @@
       curPal.browLift = lerp(curPal.browLift, basePal.browLift, 0.08);
       curPal.browTilt = lerp(curPal.browTilt, basePal.browTilt, 0.08);
 
-      // Audio & lip-sync smoothing
-      if (state === 'speaking' && targetLipOpen < 0.015) {
-        // Subtle natural fallback syllable motion only if voice analyser isn't feeding yet
-        const syl = Math.max(0, Math.sin(t * 9.5) * 0.45 + Math.sin(t * 14.3) * 0.35 + Math.sin(t * 4.2) * 0.25);
-        smoothLipOpen = lerp(smoothLipOpen, syl * 0.42, 0.22);
-        smoothLipEnergy = lerp(smoothLipEnergy, syl * 0.55, 0.22);
-      } else {
-        smoothLipOpen = lerp(smoothLipOpen, targetLipOpen, targetLipOpen > smoothLipOpen ? 0.42 : 0.26);
-        smoothLipWidth = lerp(smoothLipWidth, targetLipWidth, 0.24);
-        smoothLipEnergy = lerp(smoothLipEnergy, targetLipEnergy, 0.32);
-      }
-      targetLipOpen *= 0.90;
-      targetLipEnergy *= 0.88;
-      smoothAudio = lerp(smoothAudio, Math.max(targetAudio, smoothLipEnergy * 0.85), 0.16);
-      targetAudio *= 0.88;
+      // STRICT AUDIO-LOCKED lip-sync smoothing (NO fake syllables before voice starts!)
+      smoothLipOpen = lerp(smoothLipOpen, targetLipOpen, targetLipOpen > smoothLipOpen ? 0.58 : 0.44);
+      smoothLipWidth = lerp(smoothLipWidth, targetLipWidth, 0.36);
+      smoothLipRound = lerp(smoothLipRound, targetLipRound, 0.40);
+      smoothLipFric = lerp(smoothLipFric, targetLipFric, 0.42);
+      smoothLipEnergy = lerp(smoothLipEnergy, targetLipEnergy, 0.44);
+      if (smoothLipOpen < 0.008 && targetLipOpen < 0.008) smoothLipOpen = 0;
+
+      // Decay quickly so pauses between words close lips cleanly
+      targetLipOpen *= 0.72;
+      targetLipRound *= 0.72;
+      targetLipFric *= 0.68;
+      targetLipEnergy *= 0.74;
+      smoothAudio = lerp(smoothAudio, Math.max(targetAudio, smoothLipEnergy * 0.9), 0.22);
+      targetAudio *= 0.84;
       smoothVision = lerp(smoothVision, visionActive ? 1 : 0, 0.08);
+
+      // Human prosody detector: voice emphasis peaks drive asymmetric brows, cheek warmth & head micro-nods!
+      const dE = smoothLipEnergy - prevEnergyForProsody;
+      prevEnergyForProsody = smoothLipEnergy;
+      if (smoothLipEnergy > 0.08) {
+        speakingActiveMs += dt * 1000;
+        if (dE > 0.14 && ts - lastEmphasisTs > 650) {
+          lastEmphasisTs = ts;
+          const asym = Math.sin(t * 2.3) > 0 ? 1 : -1;
+          browEmphasisL = Math.max(browEmphasisL, 0.0052 + (asym > 0 ? 0.0018 : 0.0));
+          browEmphasisR = Math.max(browEmphasisR, 0.0052 + (asym < 0 ? 0.0018 : 0.0));
+          if (smoothLipEnergy > 0.38 && nodTimer <= 0) triggerNod(0.32, 1);
+        }
+      } else {
+        // Organic breath-pause blink after > 1.2s of active speech
+        if (speakingActiveMs > 1200 && ts - lastPauseBlinkTs > 2200) {
+          lastPauseBlinkTs = ts;
+          triggerBlink(false);
+        }
+        speakingActiveMs = 0;
+      }
+      browEmphasisL *= 0.92;
+      browEmphasisR *= 0.92;
 
       // Micro-saccades + gaze tracking
       if (ts > nextSaccadeTs) {
@@ -1032,10 +1101,12 @@
         gestureYaw = Math.sin(p * Math.PI * 4.0) * env * 0.11 * shakeStrength;
       }
 
-      // Context-aware gentle smile
-      const baseSmile = state === 'listening' ? 0.46 : (state === 'idle' ? 0.24 : (state === 'speaking' ? 0.18 : 0.04));
-      smoothSmile = lerp(smoothSmile, Math.max(baseSmile, targetSmile), 0.08);
+      // Context-aware gentle Duchenne smile + cheek raise + warm lower-eyelid squint
+      const baseSmile = state === 'listening' ? 0.48 : (state === 'idle' ? 0.26 : (state === 'speaking' ? (0.16 + smoothLipEnergy * 0.24) : 0.04));
+      smoothSmile = lerp(smoothSmile, Math.max(baseSmile, targetSmile), 0.09);
       targetSmile = lerp(targetSmile, baseSmile, 0.03);
+      cheekRaise = lerp(cheekRaise, clamp(smoothSmile * 0.78 + (browEmphasisL + browEmphasisR) * 24, 0, 1), 0.10);
+      eyeSquint = lerp(eyeSquint, clamp(smoothSmile * 0.58 + (state === 'listening' ? 0.12 : 0), 0, 0.85), 0.09);
 
       if (!dragging) {
         dragOffX *= 0.988;
@@ -1098,8 +1169,8 @@
         const dashOff = t * speed * 120;
         ctx.setLineDash(i === 1 ? [14 * dprScale, 12 * dprScale] : [48 * dprScale, 26 * dprScale]);
         ctx.lineDashOffset = dashOff;
-        ctx.strokeStyle = rgba(i % 2 === 0 ? curPal.secondary : curPal.primary, 0.20 + smoothAudio * 0.18);
-        ctx.lineWidth = (1.15 - i * 0.2) * dprScale;
+        ctx.strokeStyle = rgba(i % 2 === 0 ? curPal.secondary : curPal.primary, 0.16 + smoothAudio * 0.15);
+        ctx.lineWidth = (0.85 - i * 0.14) * dprScale;
         ctx.beginPath();
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -1125,8 +1196,9 @@
         }
       }
 
-      // 4. Pass 1 — WebGL 3D Living Avatar (larger hero zoom v34.0)
+      // 4. Pass 1 — WebGL 3D Living Super-Luxury Avatar (v36.0 audio-locked formant visemes + human expressions)
       if (imgReady && glAvatar) {
+        const browBreath = Math.sin(t * 2.1) * 0.0012;
         glAvatar.render({
           yaw: headRotY,
           pitch: headRotX,
@@ -1134,16 +1206,21 @@
           breath,
           lipOpen: smoothLipOpen,
           lipWidth: smoothLipWidth,
+          lipRound: smoothLipRound,
+          lipFric: smoothLipFric,
           lipEnergy: smoothLipEnergy,
-          zoom: 1.16 + smoothAudio * 0.028 + (state === 'speaking' || state === 'listening' ? 0.018 : 0),
+          zoom: 1.16 + smoothAudio * 0.022 + (state === 'speaking' || state === 'listening' ? 0.014 : 0),
           time: t,
           audio: smoothAudio,
           blink: blinkVal,
           gazeX,
           gazeY,
-          browLift: curPal.browLift + (nodTimer > 0 ? 0.005 : 0) + (state === 'speaking' ? Math.sin(t * 2.8) * 0.0025 : 0),
+          browL: curPal.browLift + browEmphasisL + (nodTimer > 0 ? 0.0038 : 0) + browBreath,
+          browR: curPal.browLift + browEmphasisR + (nodTimer > 0 ? 0.0032 : 0) + browBreath * 0.85,
           browTilt: curPal.browTilt,
           smile: smoothSmile,
+          cheekRaise,
+          eyeSquint,
           vision: smoothVision,
           primary: rgbNorm(curPal.primary),
           secondary: rgbNorm(curPal.secondary),
@@ -1206,10 +1283,12 @@
       nod(strength = 1.0, count = 2) { triggerNod(strength, count); },
       shake(strength = 1.0) { triggerShake(strength); },
       setSmile(amount = 0.4) { targetSmile = clamp(Number(amount) || 0, 0, 1); },
-      setLipSync(open, widthArg = 0, energy = 0) {
+      setLipSync(open, widthArg = 0, energy = 0, roundArg = 0, fricArg = 0) {
         targetLipOpen = clamp(Number(open) || 0, 0, 1);
         targetLipWidth = clamp(Number(widthArg) || 0, -1, 1);
         targetLipEnergy = clamp(Number(energy) || 0, 0, 1);
+        targetLipRound = clamp(Number(roundArg) || 0, 0, 1);
+        targetLipFric = clamp(Number(fricArg) || 0, 0, 1);
         if (targetLipEnergy > targetAudio) targetAudio = targetLipEnergy;
       },
       setGazeTarget(nx, ny) {
@@ -1227,12 +1306,16 @@
       },
       getDebugInfo() {
         return {
-          version: '34.0',
+          version: '36.0',
           webglActive: Boolean(glAvatar),
           imgReady,
           imgSize: imgReady ? [avatarImg.naturalWidth, avatarImg.naturalHeight] : [0, 0],
           state,
           lipOpen: Number(smoothLipOpen.toFixed(3)),
+          lipRound: Number(smoothLipRound.toFixed(3)),
+          lipFric: Number(smoothLipFric.toFixed(3)),
+          browEmphasis: Number((browEmphasisL + browEmphasisR).toFixed(4)),
+          cheekRaise: Number(cheekRaise.toFixed(3)),
           blink: Number(blinkVal.toFixed(3)),
           gaze: [Number(gazeX.toFixed(3)), Number(gazeY.toFixed(3))],
           nodding: nodTimer > 0,

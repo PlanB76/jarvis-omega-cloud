@@ -462,8 +462,8 @@
 
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
-  <script src="./neuralog_voice_engine.js?v=32.0"></script>
-  <script src="./neuralog_core3d.js?v=34.0"></script>
+  <script src="./neuralog_voice_engine.js?v=36.0"></script>
+  <script src="./neuralog_core3d.js?v=36.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -862,9 +862,9 @@
       async function drainAudioQueue(gen) {
         if (playingQueue || gen !== queueGen) return;
         playingQueue = true;
-        isSpeaking = true;
-        setStatus('◉ NEURALOG PARLA', 'speaking');
-        startSpeakingPulse();
+        // STRICT AUDIO LOCK: keep lips 100% closed while waiting for MP3 synthesis!
+        core?.setLipSync?.(0, 0, 0, 0, 0);
+        setStatus('◈ PREPARO LA VOCE...', 'thinking');
         updateSendButtonUi();
         try {
           while (audioQueue.length > 0 && gen === queueGen) {
@@ -875,20 +875,28 @@
             const maxMs = Math.min(20000, Math.max(4500, String(item.text || '').length * 95));
             await new Promise((resolve) => {
               let settled = false;
-              const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; core?.setLipSync?.(0, 0, 0); resolve(); };
+              const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; core?.setLipSync?.(0, 0, 0, 0, 0); resolve(); };
+              const onStart = () => {
+                if (gen !== queueGen || settled) return;
+                isSpeaking = true;
+                setStatus('◉ NEURALOG PARLA', 'speaking');
+                updateSendButtonUi();
+              };
               const wd = setTimeout(done, maxMs);
               if (src) {
                 if (window.NeuralogVoice?.playAudioSrc) {
                   currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
+                    onPlayStart: onStart,
                     onEnd: done,
                     onError: () => { currentAudioEl = null; speakBrowserFemale(item.text, done); },
-                    onLipSync: ({ open, width, energy }) => { core?.setLipSync?.(open, width, energy); core?.setAudioLevel?.(energy); },
+                    onLipSync: ({ open, width, energy, round, fric }) => { core?.setLipSync?.(open, width, energy, round, fric); core?.setAudioLevel?.(energy); },
                   });
                 } else {
                   const audio = new Audio(src);
                   currentAudioEl = audio;
-                  audio.onended = done;
-                  audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, done); };
+                  audio.onplaying = () => { onStart(); startSpeakingPulse(); };
+                  audio.onended = () => { clearInterval(speakingSimTimer); done(); };
+                  audio.onerror = () => { clearInterval(speakingSimTimer); currentAudioEl = null; speakBrowserFemale(item.text, done); };
                   audio.play().catch(() => speakBrowserFemale(item.text, done));
                 }
               } else {
@@ -942,13 +950,19 @@
             .trim();
           if (!clean) return resolve();
 
-          isSpeaking = true;
-          setStatus('◉ NEURALOG PARLA', 'speaking');
-          startSpeakingPulse();
+          // STRICT AUDIO LOCK: lips remain 100% closed until sound actually starts!
+          core?.setLipSync?.(0, 0, 0, 0, 0);
+          setStatus('◈ PREPARO LA VOCE...', 'thinking');
           updateSendButtonUi();
 
           let settled = false;
           const maxMs = Math.min(18000, Math.max(4500, clean.length * 95));
+          const onStart = () => {
+            if (myGen !== queueGen || settled) return;
+            isSpeaking = true;
+            setStatus('◉ NEURALOG PARLA', 'speaking');
+            updateSendButtonUi();
+          };
           const finish = () => {
             if (settled) return;
             settled = true;
@@ -957,7 +971,7 @@
               isSpeaking = false;
               currentAudioEl = null;
               clearInterval(speakingSimTimer);
-              core?.setLipSync?.(0, 0, 0);
+              core?.setLipSync?.(0, 0, 0, 0, 0);
               restoreIdleOrListeningStatus();
               updateSendButtonUi();
               setTimeout(drainPendingQueue, 120);
@@ -969,13 +983,15 @@
           const playNow = (src) => {
             if (window.NeuralogVoice?.playAudioSrc) {
               currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
+                onPlayStart: onStart,
                 onEnd: finish,
                 onError: () => { currentAudioEl = null; speakBrowserFemale(clean, finish); },
-                onLipSync: ({ open, width, energy }) => { core?.setLipSync?.(open, width, energy); core?.setAudioLevel?.(energy); },
+                onLipSync: ({ open, width, energy, round, fric }) => { core?.setLipSync?.(open, width, energy, round, fric); core?.setAudioLevel?.(energy); },
               });
             } else {
               const audio = new Audio(src);
               currentAudioEl = audio;
+              audio.onplaying = () => { onStart(); startSpeakingPulse(); };
               audio.onended = finish;
               audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(clean, finish); };
               audio.play().catch(() => speakBrowserFemale(clean, finish));
@@ -1032,8 +1048,12 @@
           try {
             const ok = window.NeuralogAndroid.speak(clean.slice(0, 1200), lastDetectedLang || 'it');
             if (ok) {
+              isSpeaking = true;
+              setStatus('◉ NEURALOG PARLA', 'speaking');
+              startSpeakingPulse();
+              updateSendButtonUi();
               const estMs = Math.min(22000, Math.max(2000, clean.length * 68));
-              setTimeout(done, estMs);
+              setTimeout(() => { clearInterval(speakingSimTimer); done(); }, estMs);
               return;
             }
           } catch {}
@@ -1043,6 +1063,14 @@
           const u = new SpeechSynthesisUtterance(clean.slice(0, 900));
           const v = pickNaturalFemaleItalianVoice();
           if (v) u.voice = v;
+          u.onstart = () => {
+            isSpeaking = true;
+            setStatus('◉ NEURALOG PARLA', 'speaking');
+            startSpeakingPulse();
+            updateSendButtonUi();
+          };
+          u.onend = () => { clearInterval(speakingSimTimer); done(); };
+          u.onerror = () => { clearInterval(speakingSimTimer); done(); };
           u.lang = 'it-IT';
           u.rate = 1.0;
           u.pitch = 1.0;

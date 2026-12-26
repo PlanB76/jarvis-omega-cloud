@@ -1022,9 +1022,16 @@
     }
   }
 
-  function playAudioSrc(src, { onEnd, onError, onLipSync } = {}) {
+  let fallbackMediaSrcEl = null;
+  let fallbackMediaSrcNode = null;
+
+  function playAudioSrc(src, { onPlayStart, onEnd, onError, onLipSync } = {}) {
     prepareGesture();
     stopLipAnalysis();
+    // STRICT AUDIO LOCK: lips remain 100% closed during fetch/decode before real audio starts
+    if (typeof onLipSync === 'function') {
+      try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
+    }
 
     const canDecode = typeof onLipSync === 'function' && sharedAudioCtx && sharedAudioCtx.state !== 'closed'
       && (String(src || '').startsWith('data:audio/') || String(src || '').startsWith('/'));
@@ -1034,7 +1041,7 @@
         pause() {
           stopped = true;
           stopLipAnalysis();
-          try { onLipSync({ open: 0, width: 0, energy: 0 }); } catch {}
+          try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
         },
         currentTime: 0,
       };
@@ -1047,8 +1054,9 @@
           if (stopped) return;
           const bs = sharedAudioCtx.createBufferSource();
           const an = sharedAudioCtx.createAnalyser();
-          an.fftSize = 256;
-          an.smoothingTimeConstant = 0.52;
+          // Fast 512-pt formant FFT for syllable-accurate A/E/I/O/U/S/F visemes
+          an.fftSize = 512;
+          an.smoothingTimeConstant = 0.28;
           bs.buffer = decoded;
           bs.connect(an);
           an.connect(sharedAudioCtx.destination);
@@ -1057,6 +1065,7 @@
           const timeData = new Uint8Array(an.fftSize);
           const sr = sharedAudioCtx.sampleRate || 48000;
           const binHz = sr / an.fftSize;
+          const clamp01 = (v) => (v < 0 ? 0 : (v > 1 ? 1 : v));
           const tick = () => {
             if (stopped || !lipBufferSource) return;
             an.getByteFrequencyData(freq);
@@ -1067,62 +1076,140 @@
               sq += v * v;
             }
             const rms = Math.sqrt(sq / timeData.length);
-            const energy = Math.min(1, rms * 4.2);
-            let lo = 0, loN = 0, hi = 0, hiN = 0;
+            // Adaptive noise gate: true pauses between words/commas close lips cleanly!
+            if (rms < 0.016) {
+              try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
+              lipRafId = requestAnimationFrame(tick);
+              return;
+            }
+            const energy = clamp01((rms - 0.016) * 4.9);
+            let low = 0, lowN = 0, openB = 0, openN = 0, mid = 0, midN = 0, hi = 0, hiN = 0;
             for (let i = 0; i < freq.length; i++) {
               const hz = i * binHz;
-              if (hz >= 150 && hz <= 900) { lo += freq[i]; loN++; }
-              else if (hz > 1200 && hz <= 3600) { hi += freq[i]; hiN++; }
+              const val = freq[i] / 255;
+              if (hz >= 140 && hz < 550) { low += val; lowN++; }
+              else if (hz >= 550 && hz < 1150) { openB += val; openN++; }
+              else if (hz >= 1150 && hz < 2500) { mid += val; midN++; }
+              else if (hz >= 2500 && hz <= 6500) { hi += val; hiN++; }
             }
-            const loAvg = loN ? lo / (loN * 255) : 0;
-            const hiAvg = hiN ? hi / (hiN * 255) : 0;
-            const open = Math.min(1, Math.max(0, loAvg * 2.2 + energy * 0.55 - 0.08));
-            const width = Math.max(-0.6, Math.min(0.85, (hiAvg - loAvg * 0.72) * 2.6));
-            try { onLipSync({ open, width, energy }); } catch {}
+            const bLow = lowN ? low / lowN : 0;
+            const bOpen = openN ? openB / openN : 0;
+            const bMid = midN ? mid / midN : 0;
+            const bHigh = hiN ? hi / hiN : 0;
+            // 4-band formant -> viseme mapping
+            const open = clamp01(bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09);
+            const round = clamp01((bLow * 1.45 - bMid * 0.85) * 1.4) * (open > 0.08 ? 1 : 0);
+            const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65));
+            const fric = clamp01((bHigh * 2.1 - bOpen * 0.55) * 1.25) * (energy > 0.08 ? 1 : 0);
+            try { onLipSync({ open, width, round, fric, energy }); } catch {}
             lipRafId = requestAnimationFrame(tick);
           };
           bs.onended = () => {
             if (stopped) return;
             stopped = true;
             stopLipAnalysis();
-            try { onLipSync({ open: 0, width: 0, energy: 0 }); } catch {}
+            try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
             if (typeof onEnd === 'function') onEnd();
           };
           bs.start(0);
+          // Trigger speaking state ONLY at the exact millisecond real sound begins!
+          if (typeof onPlayStart === 'function') { try { onPlayStart(); } catch {} }
           lipRafId = requestAnimationFrame(tick);
         } catch {
           if (stopped) return;
-          playAudioFallbackEl(src, { onEnd, onError, onLipSync });
+          playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync });
         }
       })();
       return ctrl;
     }
 
-    return playAudioFallbackEl(src, { onEnd, onError, onLipSync });
+    return playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync });
   }
 
-  function playAudioFallbackEl(src, { onEnd, onError, onLipSync } = {}) {
+  function playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync } = {}) {
     const audio = masterAudio || new Audio();
     masterAudio = audio;
     audio.muted = false;
     let fbTimer = 0;
+    let fbRaf = 0;
+    let started = false;
     const stopFb = () => {
       if (fbTimer) { clearInterval(fbTimer); fbTimer = 0; }
-      try { onLipSync?.({ open: 0, width: 0, energy: 0 }); } catch {}
+      if (fbRaf) { cancelAnimationFrame(fbRaf); fbRaf = 0; }
+      try { onLipSync?.({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
     };
+    const startSyncAfterPlaying = () => {
+      if (started) return;
+      started = true;
+      if (typeof onPlayStart === 'function') { try { onPlayStart(); } catch {} }
+      if (typeof onLipSync !== 'function') return;
+      // Try real WebAudio analyser on <audio> element once
+      try {
+        if (sharedAudioCtx && sharedAudioCtx.state !== 'closed' && !fallbackMediaSrcEl) {
+          fallbackMediaSrcNode = sharedAudioCtx.createMediaElementSource(audio);
+          fallbackMediaSrcEl = audio;
+          const an = sharedAudioCtx.createAnalyser();
+          an.fftSize = 512;
+          an.smoothingTimeConstant = 0.28;
+          fallbackMediaSrcNode.connect(an);
+          an.connect(sharedAudioCtx.destination);
+          fallbackMediaSrcNode.__an = an;
+        }
+        const an = fallbackMediaSrcEl === audio ? fallbackMediaSrcNode?.__an : null;
+        if (an) {
+          const freq = new Uint8Array(an.frequencyBinCount);
+          const timeData = new Uint8Array(an.fftSize);
+          const sr = sharedAudioCtx.sampleRate || 48000;
+          const binHz = sr / an.fftSize;
+          const clamp01 = (v) => (v < 0 ? 0 : (v > 1 ? 1 : v));
+          const loop = () => {
+            if (audio.paused || audio.ended) return stopFb();
+            an.getByteFrequencyData(freq);
+            an.getByteTimeDomainData(timeData);
+            let sq = 0;
+            for (let i = 0; i < timeData.length; i++) { const v = (timeData[i] - 128) / 128; sq += v * v; }
+            const rms = Math.sqrt(sq / timeData.length);
+            if (rms < 0.016) {
+              try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
+            } else {
+              const energy = clamp01((rms - 0.016) * 4.9);
+              let low = 0, lowN = 0, openB = 0, openN = 0, mid = 0, midN = 0, hi = 0, hiN = 0;
+              for (let i = 0; i < freq.length; i++) {
+                const hz = i * binHz; const val = freq[i] / 255;
+                if (hz >= 140 && hz < 550) { low += val; lowN++; }
+                else if (hz >= 550 && hz < 1150) { openB += val; openN++; }
+                else if (hz >= 1150 && hz < 2500) { mid += val; midN++; }
+                else if (hz >= 2500 && hz <= 6500) { hi += val; hiN++; }
+              }
+              const bLow = lowN ? low / lowN : 0; const bOpen = openN ? openB / openN : 0;
+              const bMid = midN ? mid / midN : 0; const bHigh = hiN ? hi / hiN : 0;
+              const open = clamp01(bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09);
+              const round = clamp01((bLow * 1.45 - bMid * 0.85) * 1.4) * (open > 0.08 ? 1 : 0);
+              const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65));
+              const fric = clamp01((bHigh * 2.1 - bOpen * 0.55) * 1.25) * (energy > 0.08 ? 1 : 0);
+              try { onLipSync({ open, width, round, fric, energy }); } catch {}
+            }
+            fbRaf = requestAnimationFrame(loop);
+          };
+          fbRaf = requestAnimationFrame(loop);
+          return;
+        }
+      } catch {}
+      // Last-resort gentle time-locked curve ONLY while audio.playing!
+      fbTimer = setInterval(() => {
+        if (audio.paused || audio.ended) return stopFb();
+        const s = audio.currentTime || 0;
+        const gate = Math.sin(s * 3.1) > -0.65 ? 1 : 0;
+        const open = gate * Math.max(0, Math.min(0.82, 0.22 + 0.48 * Math.abs(Math.sin(s * 8.4))));
+        onLipSync({ open, width: Math.sin(s * 4.3) * 0.35, round: Math.max(0, Math.sin(s * 5.1) * 0.4), fric: 0, energy: open * 0.85 });
+      }, 45);
+    };
+    audio.onplaying = startSyncAfterPlaying;
+    audio.onpause = () => { if (!audio.ended) try { onLipSync?.({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {} };
     audio.onended = () => { stopFb(); if (typeof onEnd === 'function') onEnd(); };
     audio.onerror = () => { stopFb(); if (typeof onError === 'function') onError(); };
     audio.src = src;
     try { audio.currentTime = 0; } catch {}
-    if (typeof onLipSync === 'function') {
-      const t0 = performance.now();
-      fbTimer = setInterval(() => {
-        if (audio.paused || audio.ended) return;
-        const s = (performance.now() - t0) / 1000;
-        const open = Math.max(0.05, Math.min(0.95, 0.25 + 0.55 * Math.abs(Math.sin(s * 7.2)) * (0.65 + 0.35 * Math.sin(s * 2.1))));
-        onLipSync({ open, width: Math.sin(s * 4.1) * 0.45, energy: open * 0.9 });
-      }, 45);
-    }
     const p = audio.play();
     if (p && typeof p.catch === 'function') p.catch(() => { stopFb(); if (typeof onError === 'function') onError(); });
     return audio;
