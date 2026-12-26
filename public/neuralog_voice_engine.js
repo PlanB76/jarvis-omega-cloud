@@ -1025,7 +1025,8 @@
   let fallbackMediaSrcEl = null;
   let fallbackMediaSrcNode = null;
 
-  function playAudioSrc(src, { onPlayStart, onEnd, onError, onLipSync } = {}) {
+  function playAudioSrc(src, { onPlayStart, onEnd, onError, onLipSync, playbackRate = 1.0 } = {}) {
+    const rate = Math.max(0.75, Math.min(1.4, Number(playbackRate) || 1.0));
     prepareGesture();
     stopLipAnalysis();
     // STRICT AUDIO LOCK: lips remain 100% closed during fetch/decode before real audio starts
@@ -1058,6 +1059,7 @@
           an.fftSize = 512;
           an.smoothingTimeConstant = 0.28;
           bs.buffer = decoded;
+          try { bs.playbackRate.value = rate; } catch {}
           bs.connect(an);
           an.connect(sharedAudioCtx.destination);
           lipBufferSource = bs;
@@ -1124,19 +1126,20 @@
           lipRafId = requestAnimationFrame(tick);
         } catch {
           if (stopped) return;
-          playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync });
+          playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync, playbackRate: rate });
         }
       })();
       return ctrl;
     }
 
-    return playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync });
+    return playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync, playbackRate: rate });
   }
 
-  function playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync } = {}) {
+  function playAudioFallbackEl(src, { onPlayStart, onEnd, onError, onLipSync, playbackRate = 1.0 } = {}) {
     const audio = masterAudio || new Audio();
     masterAudio = audio;
     audio.muted = false;
+    try { audio.playbackRate = Math.max(0.75, Math.min(1.4, Number(playbackRate) || 1.0)); } catch {}
     let fbTimer = 0;
     let fbRaf = 0;
     let started = false;

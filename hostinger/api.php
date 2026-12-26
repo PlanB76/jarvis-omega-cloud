@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-const NEURALOG_VERSION = '38.0-hostinger-luxury-master';
+const NEURALOG_VERSION = '39.0-hostinger-apex-streaming';
 if (is_file(__DIR__ . '/edge_tts.php')) { require_once __DIR__ . '/edge_tts.php'; }
 const PRIVATE_DIR = __DIR__ . '/private';
 const SECRETS_FILE = PRIVATE_DIR . '/secrets.php';
@@ -345,6 +345,98 @@ function call_swarm_llm(array $messages, string $engine = 'auto', int $maxTokens
     }
 
     return ['ok' => false, 'text' => 'Nessun motore AI disponibile in questo momento. Riprova tra pochi secondi.', 'model' => 'none'];
+}
+
+function sse_emit(string $event, array $data): void {
+    echo 'event: ' . $event . "\n";
+    echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+    if (ob_get_level() > 0) @ob_flush();
+    @flush();
+}
+
+function clean_sse_sentence(string $raw): string {
+    $s = preg_replace('/```[\s\S]*?```/', ' ', $raw) ?? $raw;
+    $s = preg_replace('/\[([^\]]+)\]\((?:https?|file):\/\/[^)]+\)/', '$1', $s) ?? $s;
+    $s = preg_replace('/https?:\/\/\S+/', '', $s) ?? $s;
+    $s = preg_replace('/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/', ' ', $s) ?? $s;
+    $s = preg_replace('/[*#_`>~|]+/', ' ', $s) ?? $s;
+    $s = str_replace(['°C', '€', '%', '·', '→', '•'], [' gradi ', ' euro ', ' per cento ', ', ', ', ', '. '], $s);
+    $s = preg_replace('/\s+/', ' ', $s) ?? $s;
+    return trim($s);
+}
+
+function stream_swarm_llm_sse(array $messages, string $engine, int $maxTokens, callable $onDelta): array {
+    global $SECRETS;
+    $groqKeys = array_values(array_filter($SECRETS['groq'] ?? [], fn($k) => is_string($k) && $k !== ''));
+    if (!empty($groqKeys)) {
+        $models = ($engine === 'fast')
+            ? ['openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b']
+            : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
+        $n = count($groqKeys);
+        $start = random_int(0, $n - 1);
+        $attempts = min(4, $n);
+        for ($i = 0; $i < $attempts; $i++) {
+            $key = $groqKeys[($start + $i) % $n];
+            $model = $models[$i % count($models)];
+            $fullText = '';
+            $lineBuf = '';
+            $httpCode = 0;
+            $ch = curl_init('https://api.groq.com/openai/v1/chat/completions');
+            $payload = json_encode([
+                'model' => $model,
+                'messages' => $messages,
+                'temperature' => 0.45,
+                'max_tokens' => $maxTokens,
+                'stream' => true,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_HTTPHEADER => [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $key,
+                    'Accept: text/event-stream',
+                ],
+                CURLOPT_RETURNTRANSFER => false,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 22,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$lineBuf, &$fullText, $onDelta) {
+                    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    if ($code !== 200) return strlen($chunk);
+                    $lineBuf .= $chunk;
+                    while (($pos = strpos($lineBuf, "\n")) !== false) {
+                        $line = trim(substr($lineBuf, 0, $pos));
+                        $lineBuf = substr($lineBuf, $pos + 1);
+                        if ($line === '' || !str_starts_with($line, 'data:')) continue;
+                        $raw = trim(substr($line, 5));
+                        if ($raw === '' || $raw === '[DONE]') continue;
+                        $j = json_decode($raw, true);
+                        $delta = (string)($j['choices'][0]['delta']['content'] ?? '');
+                        if ($delta !== '') {
+                            $fullText .= $delta;
+                            $onDelta($delta);
+                        }
+                    }
+                    return strlen($chunk);
+                },
+            ]);
+            curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($httpCode === 200 && trim($fullText) !== '') {
+                return ['ok' => true, 'text' => $fullText, 'model' => 'groq:' . $model];
+            }
+            if (trim($fullText) !== '') {
+                return ['ok' => true, 'text' => $fullText, 'model' => 'groq:' . $model];
+            }
+        }
+    }
+    $fallback = call_swarm_llm($messages, $engine, $maxTokens);
+    if (!empty($fallback['ok']) && trim((string)($fallback['text'] ?? '')) !== '') {
+        $onDelta((string)$fallback['text']);
+    }
+    return $fallback;
 }
 
 // ─── TTS: Gemini 2.5 Flash Preview TTS ('Leda' Italian female) + WAV cache ───
@@ -1578,6 +1670,169 @@ if ($route === 'chat' && $method === 'POST') {
     send_json($payload);
 }
 
+if ($route === 'chat/stream' && $method === 'POST') {
+    maybe_run_h24_cycle();
+    $b = read_json_body();
+    $userMsg = mb_substr(trim((string)($b['message'] ?? '')), 0, 4000, 'UTF-8');
+    if ($userMsg === '') send_json(['ok' => false, 'error' => 'Messaggio vuoto'], 400);
+    $engine = (string)($b['engine'] ?? 'auto');
+    $voiceOnly = !empty($b['voiceOnly']);
+    $low = mb_strtolower($userMsg, 'UTF-8');
+
+    @ini_set('zlib.output_compression', '0');
+    @ini_set('implicit_flush', '1');
+    while (ob_get_level() > 0) { @ob_end_flush(); }
+    ob_implicit_flush(true);
+    header('Content-Type: text/event-stream; charset=utf-8');
+    header('Cache-Control: no-cache, no-store, must-revalidate');
+    header('X-Accel-Buffering: no');
+    header('Connection: keep-alive');
+    echo ": neuralog-sse-ready\n\n";
+    @flush();
+
+    // Zero-Trust Safety Gate
+    if (preg_match('/(mostra|stampa|dammi|rivela|leggi|elenca|copia|dimmi).{0,40}(api[\s_-]?key|chiav[ei]\s+api|all_secret|\.env\b|secrets\.php|segret[io]|token|password|pin\s+di\s+jarvis)/iu', $low)) {
+        $msg = 'Zero-Trust Safety Gate: vietato esporre chiavi API, token, PIN o file segreti.';
+        sse_emit('delta', ['text' => $msg]);
+        sse_emit('sentence', ['text' => $msg]);
+        sse_emit('done', ['ok' => true, 'intent' => 'safety_blocked', 'node' => 'HOSTINGER-SOVEREIGN', 'pcLinked' => false, 'reply' => $msg, 'model' => 'pilot-safety-gate', 'sources' => []]);
+        exit;
+    }
+
+    // Quick note & explicit memory capture
+    if (preg_match('/^(?:jarvis[,\s]+|neuralog[,\s]+)?(?:appunta(?:\s+che)?|prendi\s+nota(?:\s+che|\s+di)?|segna(?:\s+nota|\s+che)?|annota(?:\s+che)?)\s+(.{3,})$/iu', $userMsg, $mn)) {
+        $content = trim($mn[1]);
+        $notes = store_get('data:quick_notes', []);
+        if (!is_array($notes)) $notes = [];
+        array_unshift($notes, ['id' => uniqid('n_', true), 'title' => implode(' ', array_slice(explode(' ', $content), 0, 5)), 'content' => $content, 'source' => 'hostinger-chat', 'created_at' => gmdate('c')]);
+        store_put('data:quick_notes', array_slice($notes, 0, 200));
+        $msg = "Appunto salvato su Hostinger SQLite, Mirco: «{$content}».";
+        sse_emit('delta', ['text' => $msg]);
+        sse_emit('sentence', ['text' => $msg]);
+        sse_emit('done', ['ok' => true, 'intent' => 'quick_note', 'reply' => $msg, 'node' => 'HOSTINGER-SOVEREIGN', 'model' => 'hostinger-notes', 'sources' => []]);
+        exit;
+    }
+    $learnedNow = false;
+    if (preg_match('/^(?:jarvis[,\s]+|neuralog[,\s]+)?(?:ricorda(?:ti)?\s+che|salva\s+in\s+memoria\s+che|memorizza\s+che)\s+(.{4,260})$/iu', $userMsg, $mf)) {
+        $facts = store_get('data:user_facts', []);
+        if (!is_array($facts)) $facts = [];
+        array_unshift($facts, ['id' => uniqid('f_', true), 'category' => 'auto-learn', 'fact_key' => 'nota_' . time(), 'fact_value' => trim($mf[1]), 'confidence' => 1.0, 'updated_at' => gmdate('c')]);
+        store_put('data:user_facts', array_slice($facts, 0, 300));
+        $learnedNow = true;
+    }
+
+    $t0 = microtime(true);
+    $forceMode = strtolower(trim((string)($b['forceMode'] ?? 'auto')));
+    $mode = in_array($forceMode, ['direct', 'drive', 'web_fast', 'osint', 'balanced'], true)
+        ? $forceMode
+        : classify_research_intent($userMsg);
+    $readUrl = trim((string)($b['readUrl'] ?? ''));
+    $webBlock = '';
+    $webSources = [];
+    if ($readUrl !== '' && is_safe_public_url($readUrl)) {
+        $ex = fetch_deep_page_excerpts([['title' => $readUrl, 'url' => $readUrl, 'source' => 'Web Page']], 1);
+        if (!empty($ex)) {
+            $webBlock .= "\n\n=== PAGINA WEB LETTA LIVE ===\n" . $ex[0]['excerpt'];
+            $webSources[] = ['title' => $ex[0]['title'], 'url' => $readUrl, 'source' => 'Full-Page'];
+        }
+    }
+    if ($mode === 'direct') {
+        $mem = search_drive_memory($userMsg, false);
+    } elseif ($mode === 'drive') {
+        $mem = search_drive_memory($userMsg, true);
+        if ($forceMode !== 'drive' && $mem['driveHits'] === 0 && preg_match('/(cosa|chi|come|quando|prezz|news|notizi|2026|2025)/iu', $userMsg)) {
+            $fw = fetch_web_fast($userMsg, false);
+            if (!empty($fw['lines'])) {
+                $webBlock .= "\n\n=== RICERCA WEB VELOCE (FALLBACK) ===\n" . implode("\n", $fw['lines']);
+                $webSources = array_merge($webSources, $fw['sources']);
+            }
+        }
+    } elseif ($mode === 'web_fast') {
+        $mem = search_drive_memory($userMsg, false);
+        $fw = fetch_web_fast($userMsg, false);
+        if (!empty($fw['lines'])) {
+            $webBlock .= "\n\n=== RICERCA WEB VELOCE (3 FONTI LIVE) ===\n" . implode("\n", $fw['lines']);
+            $webSources = array_merge($webSources, $fw['sources']);
+        }
+    } elseif ($mode === 'osint') {
+        $mem = search_drive_memory($userMsg, true);
+        $os = fetch_osint_deep($userMsg);
+        if (!empty($os['lines'])) {
+            $webBlock .= "\n\n=== RICERCA OSINT DEEP FULL-PAGE (6 FONTI + LETTURA PAGINE REALI — TRIANGOLA E CREA LA SOT) ===\n" . implode("\n", $os['lines']);
+            $webSources = array_merge($webSources, $os['sources']);
+        }
+    } else {
+        $mem = search_drive_memory($userMsg, true);
+        $fw = fetch_web_fast($userMsg, true);
+        if (!empty($fw['lines'])) {
+            $webBlock .= "\n\n=== RICERCA EQUILIBRATA WEB + DRIVE ===\n" . implode("\n", $fw['lines']);
+            $webSources = array_merge($webSources, $fw['sources']);
+        }
+    }
+    $searchMs = (int)round((microtime(true) - $t0) * 1000);
+    $allSources = array_slice(array_merge($mem['sources'], $webSources), 0, 10);
+    $mem0Block = mem0_recall($userMsg, 8);
+    if ($mem0Block !== '') $mem0Block = "\n\n" . $mem0Block;
+
+    $voiceRule = $voiceOnly ? "\nMODALITÀ VOCE PURA: rispondi in italiano parlato naturale e fluido (2-4 frasi concise, ZERO markdown, ZERO URL letti a voce)." : '';
+    $sys = "Sei NEURALOG, Chief of Staff AI personale di Mirco Pregnolato, attiva H24 su server sovrano Hostinger anche a PC spento.{$voiceRule}\nMODALITÀ RICERCA ATTIVA: " . strtoupper($mode) . " (Drive + Memoria Episodica + Web Organico Reale + Full-Page).\nREGOLA FERREA ANTI-ALLUCINAZIONE: usa SOLO nomi reali di prodotti, marchi, prezzi e fatti trovati nelle fonti web qui sotto o che conosci con certezza assoluta. VIETATO inventare prodotti inesistenti. Rispondi sempre in italiano diretto, concreto e completo (per classifiche/prodotti elenca i 4-5 migliori modelli reali con punto di forza, fascia prezzo e a chi conviene).\n\n" . $mem['text'] . $mem0Block . $webBlock;
+
+    $histRaw = store_get('data:messages', []);
+    if (!is_array($histRaw)) $histRaw = [];
+    $msgs = [['role' => 'system', 'content' => $sys]];
+    foreach (array_slice($histRaw, -10) as $hm) {
+        $msgs[] = ['role' => ($hm['role'] ?? 'user') === 'assistant' ? 'assistant' : 'user', 'content' => mb_substr((string)($hm['content'] ?? ''), 0, 1000, 'UTF-8')];
+    }
+    $msgs[] = ['role' => 'user', 'content' => $userMsg];
+
+    if ($learnedNow) {
+        sse_emit('delta', ['text' => 'Memorizzato permanentemente su Hostinger! ']);
+    }
+    $sentBuf = '';
+    $sentCount = 0;
+    $ai = stream_swarm_llm_sse($msgs, $engine, $voiceOnly ? 320 : 850, function (string $delta) use (&$sentBuf, &$sentCount) {
+        sse_emit('delta', ['text' => $delta]);
+        $sentBuf .= $delta;
+        $minLen = $sentCount === 0 ? 42 : 80;
+        if (mb_strlen(trim($sentBuf), 'UTF-8') >= $minLen && preg_match('/^([\s\S]*?(?:[.!?]\s+|\n+))([\s\S]*)$/u', $sentBuf, $sm)) {
+            $cleaned = clean_sse_sentence($sm[1]);
+            if (mb_strlen($cleaned, 'UTF-8') >= 12) {
+                sse_emit('sentence', ['text' => $cleaned]);
+                $sentCount++;
+            }
+            $sentBuf = $sm[2];
+        }
+    });
+    $tail = clean_sse_sentence($sentBuf);
+    if (mb_strlen($tail, 'UTF-8') >= 12) {
+        sse_emit('sentence', ['text' => $tail]);
+    }
+
+    $finalReply = $learnedNow ? ('Memorizzato permanentemente su Hostinger! ' . $ai['text']) : $ai['text'];
+    $histRaw[] = ['role' => 'user', 'content' => $userMsg, 'ts' => gmdate('c')];
+    $histRaw[] = ['role' => 'assistant', 'content' => $finalReply, 'ts' => gmdate('c')];
+    store_put('data:messages', array_slice($histRaw, -60));
+    evolve_from_turn($userMsg, $finalReply, $mode, $allSources);
+    mem0_extract_and_upsert($userMsg, $finalReply, $mode);
+
+    sse_emit('done', [
+        'ok' => true,
+        'reply' => $finalReply,
+        'persona' => 'neuralog',
+        'personaColor' => '#f0aa46',
+        'wordmark' => 'NEURALOG',
+        'model' => $ai['model'],
+        'node' => 'HOSTINGER-SOVEREIGN',
+        'pcLinked' => false,
+        'hostingerAutonomous' => true,
+        'researchMode' => $mode,
+        'searchMs' => $searchMs,
+        'evolutionActive' => true,
+        'sources' => $allSources,
+    ]);
+    exit;
+}
+
 if ($route === 'neuralog/evolution/status' && $method === 'GET') {
     $st = store_get('data:evolution_state', ['version' => NEURALOG_VERSION, 'cyclesH24' => 0, 'evolutionScore' => 70]);
     $br = store_get('data:h24_briefing', null);
@@ -1655,6 +1910,18 @@ if ($route === 'sync/push' && $method === 'POST') {
         $merged = array_slice($merged, 0, 300);
         store_put('data:sot_registry', $merged);
         $applied += count($merged);
+    }
+    if (isset($b['episodic_memories']) && is_array($b['episodic_memories'])) {
+        foreach (array_slice($b['episodic_memories'], 0, 200) as $em) {
+            $r = mem0_upsert(
+                (string)($em['entity'] ?? 'MIRCO'),
+                (string)($em['relation'] ?? 'nota'),
+                (string)($em['fact'] ?? ''),
+                (string)($em['tags'] ?? 'pc-sync'),
+                (float)($em['importance'] ?? 0.75)
+            );
+            if (!empty($r['ok'])) $applied += 1;
+        }
     }
     send_json(['ok' => true, 'applied' => $applied, 'storage' => $STORAGE_MODE]);
 }

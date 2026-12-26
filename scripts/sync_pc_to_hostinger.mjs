@@ -74,6 +74,10 @@ async function main() {
   try {
     sot_registry = db.prepare('SELECT topic_key, topic, origin, canonical_truth, consensus_score, sources_count, sources_json, updated_at FROM sot_registry ORDER BY id DESC LIMIT 120').all();
   } catch {}
+  let episodic_memories = [];
+  try {
+    episodic_memories = db.prepare('SELECT id, entity, relation, fact, tags, importance, updated_at FROM episodic_memories ORDER BY updated_at DESC LIMIT 200').all();
+  } catch {}
 
   const sRes = await fetch(`${BASE_URL}/api/sync/push`, {
     method: 'POST',
@@ -81,14 +85,14 @@ async function main() {
     body: JSON.stringify({
       user_facts, neurons, agenda_events, crm_leads, quick_notes,
       mirco_dossier, super_jarvis_doctrine, drive_index_compact,
-      learned_knowledge, sot_registry,
+      learned_knowledge, sot_registry, episodic_memories,
     }),
   });
   const sData = await sRes.json().catch(() => ({}));
   console.log('HOSTINGER_SYNC_HTTP:', sRes.status, 'APPLIED:', sData.applied, 'STORAGE:', sData.storage, 'COUNTS:', JSON.stringify({
     facts: user_facts.length, neurons: neurons.length, agenda: agenda_events.length, leads: crm_leads.length, notes: quick_notes.length,
     dossierChars: mirco_dossier.length, doctrineChars: super_jarvis_doctrine.length, driveItems: drive_index_compact.length,
-    learned: learned_knowledge.length, sot: sot_registry.length,
+    learned: learned_knowledge.length, sot: sot_registry.length, episodic: episodic_memories.length,
   }));
 }
 

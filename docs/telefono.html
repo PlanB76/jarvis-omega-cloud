@@ -253,17 +253,51 @@
       font-family: ui-monospace, Consolas, monospace; font-size: 0.80rem; line-height: 1.5; color: #dff2ff;
     }
     .md-table-wrap {
-      margin: 10px 0; width: 100%; max-width: 100%; overflow-x: auto;
+      margin: 10px 0; width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
       border-radius: 10px; border: 1px solid rgba(238, 198, 132, 0.24);
       background: rgba(4, 8, 16, 0.68);
     }
-    .md-table { width: 100%; border-collapse: collapse; font-size: 0.80rem; line-height: 1.42; }
+    .md-table {
+      width: 100%; min-width: 310px; border-collapse: collapse; font-size: 0.80rem; line-height: 1.42;
+      word-break: normal; overflow-wrap: normal;
+    }
     .md-table th {
       text-align: left; padding: 8px 10px; font-weight: 700; color: #eec684;
       background: rgba(238, 198, 132, 0.11); border-bottom: 1px solid rgba(238, 198, 132, 0.26);
-      white-space: nowrap;
+      white-space: nowrap; word-break: normal;
     }
-    .md-table td { padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); vertical-align: top; }
+    .md-table td {
+      padding: 7px 10px; min-width: 96px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      vertical-align: top; word-break: normal; overflow-wrap: break-word;
+    }
+    /* v39.0 Discreet Quick Action Chips (shown only when chat is closed) */
+    #quickChips {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 0;
+    }
+    #quickChips::-webkit-scrollbar { display: none; }
+    body.chat-open #quickChips { display: none; }
+    .qc-pill {
+      flex-shrink: 0; border: 1px solid rgba(238, 198, 132, 0.24); background: rgba(10, 14, 24, 0.56);
+      color: rgba(244, 239, 230, 0.84); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em;
+      padding: 5px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+      backdrop-filter: blur(8px); transition: background 0.18s, border-color 0.18s, color 0.18s;
+    }
+    .qc-pill:hover { background: rgba(238, 198, 132, 0.18); border-color: rgba(238, 198, 132, 0.55); color: #fff; }
+    @media (max-width: 600px) {
+      #quickChips { justify-content: flex-start; padding-left: 2px; padding-right: 2px; }
+    }
+    .p360-rate-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin: 10px 0; padding: 8px 10px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09); font-size: 0.72rem;
+    }
+    .p360-rate-btns { display: flex; gap: 4px; }
+    .p360-rate-btn {
+      border: 1px solid rgba(238, 198, 132, 0.3); background: transparent; color: var(--dim);
+      font-size: 0.68rem; font-weight: 700; padding: 4px 8px; border-radius: 999px; cursor: pointer;
+    }
+    .p360-rate-btn.active { background: rgba(238, 198, 132, 0.22); border-color: var(--gold); color: #fff; }
     .md-table tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
     .md-table tr:last-child td { border-bottom: none; }
     #replyText a.md-link { color: var(--cyan); text-decoration: none; border-bottom: 1px dotted rgba(72, 206, 255, 0.5); }
@@ -459,6 +493,13 @@
           </div>
         </div>
       </form>
+      <div id="quickChips" aria-label="Azioni rapide">
+        <button type="button" class="qc-pill" data-chip="briefing">☀ Briefing</button>
+        <button type="button" class="qc-pill" data-chip="email">📧 Email</button>
+        <button type="button" class="qc-pill" data-chip="vision">👁 Cosa vedi?</button>
+        <button type="button" class="qc-pill" data-chip="streetlib">📚 StreetLib</button>
+        <button type="button" class="qc-pill" data-chip="news">🌐 News AI</button>
+      </div>
       <div id="replyBox">
         <div id="replyText" class="placeholder">In ascolto e pronta a scrivere in contemporanea.</div>
         <div id="mediaBox" class="hidden"></div>
@@ -468,6 +509,7 @@
           <button id="raCopy" class="ra-btn" type="button">📋 Copia</button>
           <button id="raDeep" class="ra-btn" type="button">🌐 Approfondisci</button>
           <button id="raHistory" class="ra-btn" type="button">🕒 Storico</button>
+          <button id="raExportMd" class="ra-btn" type="button">⬇ .md</button>
         </div>
       </div>
     </section>
@@ -498,7 +540,7 @@
   <div id="panel360" class="hidden" role="dialog" aria-label="Pannello Controllo 360° NEURALOG">
     <div class="p360-card">
       <div class="p360-head">
-        <strong id="p360Title">⚡ NEURALOG v34.0 APEX-OMNI</strong>
+        <strong id="p360Title">⚡ NEURALOG v39.0 APEX</strong>
         <button id="p360Close" class="p360-close" type="button">✕</button>
       </div>
       <div class="p360-tabs">
@@ -510,6 +552,14 @@
       <div id="pane360Main" class="p360-pane">
         <div id="p360Status" class="p360-meta">Scansione sistema operativo e app LLM…</div>
         <div id="p360Actions" class="p360-grid"></div>
+        <div class="p360-rate-row">
+          <span>Velocità voce Isabella</span>
+          <div class="p360-rate-btns" id="voiceRateGroup">
+            <button type="button" class="p360-rate-btn" data-rate="0.9">0.9×</button>
+            <button type="button" class="p360-rate-btn active" data-rate="1.0">1.0×</button>
+            <button type="button" class="p360-rate-btn" data-rate="1.15">1.15×</button>
+          </div>
+        </div>
         <div id="p360SectionLabel" class="p360-meta"><strong>App & LLM rilevate sul dispositivo:</strong></div>
         <div id="p360Llms" class="p360-llms"></div>
         <div id="p360Hint" class="p360-meta" style="margin-top:12px;">
@@ -561,7 +611,7 @@
 
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
-  <script src="./neuralog_voice_engine.js?v=37.0"></script>
+  <script src="./neuralog_voice_engine.js?v=39.0"></script>
   <script src="./neuralog_core3d.js?v=37.0"></script>
   <script>
     (() => {
@@ -570,7 +620,10 @@
       const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.port === '4200';
       const TOKEN_KEY = 'jarvis_omega_cloud_token';
       const LISTEN_PREF_KEY = 'neuralog_listen_pref';
+      const VOICE_RATE_KEY = 'neuralog_voice_rate';
       let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+      let voiceRate = Math.max(0.85, Math.min(1.25, Number(localStorage.getItem(VOICE_RATE_KEY)) || 1.0));
+      function haptic(ms = 12) { try { navigator.vibrate?.(ms); } catch {} }
 
       let voiceH24Active = false;
       let startingVoice = false;
@@ -1087,6 +1140,7 @@
               if (src) {
                 if (window.NeuralogVoice?.playAudioSrc) {
                   currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
+                    playbackRate: voiceRate,
                     onPlayStart: onStart,
                     onEnd: done,
                     onError: () => { currentAudioEl = null; speakBrowserFemale(item.text, done); },
@@ -1094,6 +1148,7 @@
                   });
                 } else {
                   const audio = new Audio(src);
+                  try { audio.playbackRate = voiceRate; } catch {}
                   currentAudioEl = audio;
                   audio.onplaying = () => { onStart(); startSpeakingPulse(); };
                   audio.onended = () => { clearInterval(speakingSimTimer); done(); };
@@ -1184,6 +1239,7 @@
           const playNow = (src) => {
             if (window.NeuralogVoice?.playAudioSrc) {
               currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
+                playbackRate: voiceRate,
                 onPlayStart: onStart,
                 onEnd: finish,
                 onError: () => { currentAudioEl = null; speakBrowserFemale(clean, finish); },
@@ -1191,6 +1247,7 @@
               });
             } else {
               const audio = new Audio(src);
+              try { audio.playbackRate = voiceRate; } catch {}
               currentAudioEl = audio;
               audio.onplaying = () => { onStart(); startSpeakingPulse(); };
               audio.onended = finish;
@@ -1205,7 +1262,7 @@
             return;
           }
           // Progressive sentence-by-sentence HD Neural TTS queue (works on Hostinger AND local :4200 with zero robotic fallback!)
-          const chunks = splitSpeechChunks(clean, 220);
+          const chunks = splitSpeechChunks(clean, 115, 240);
           if (chunks.length > 1) {
             clearTimeout(wd);
             settled = true;
@@ -1273,7 +1330,7 @@
           u.onend = () => { clearInterval(speakingSimTimer); done(); };
           u.onerror = () => { clearInterval(speakingSimTimer); done(); };
           u.lang = 'it-IT';
-          u.rate = 1.0;
+          u.rate = voiceRate;
           u.pitch = 1.0;
           u.onend = done;
           u.onerror = done;
@@ -1495,61 +1552,82 @@
 
           const deviceCtx = window.NeuralogDevice?.getContext ? await window.NeuralogDevice.getContext().catch(() => null) : null;
 
-          if (IS_LOCAL) {
-            // v16.1 HYPER-SPEED: Direct Groq LPU SSE Token Streaming + Progressive Sentence-by-Sentence Voice!
+          // v39.0 UNIFIED REAL-TIME SSE STREAMING (PC :4200 + Hostinger Sovereign H24, transparent fallback to /api/chat)
+          const runStreamingOrFallback = async () => {
             stopSpeaking();
             const myGen = queueGen;
             let sentencesQueued = 0;
-            const res = await fetch('/api/chat/stream', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: mySignal,
-              body: JSON.stringify({
-                message: reqMsg,
-                engine: 'auto',
-                forceMode,
-                voiceOnly: fromVoice,
-                audio: false,
-                deviceCtx,
-                channel: fromVoice ? 'voice-h24' : 'pwa-chat',
-              }),
-            });
-            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder();
-            let buf = '';
+            const reqPayload = {
+              message: reqMsg,
+              engine: 'auto',
+              forceMode,
+              voiceOnly: fromVoice,
+              audio: false,
+              deviceCtx,
+              channel: fromVoice ? 'voice-h24' : 'pwa-chat',
+            };
+            let sseOk = false;
+            let d = null;
             let streamed = '';
-            let donePayload = null;
-            let curEvent = 'message';
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              buf += decoder.decode(value, { stream: true });
-              const lines = buf.split(/\r?\n/);
-              buf = lines.pop() || '';
-              for (const line of lines) {
-                if (line.startsWith('event:')) { curEvent = line.slice(6).trim(); continue; }
-                if (!line.startsWith('data:')) continue;
-                const raw = line.slice(5).trim();
-                if (!raw) continue;
-                try {
-                  const data = JSON.parse(raw);
-                  if (curEvent === 'delta' && data.text) {
-                    streamed += data.text;
-                    renderLuxuryMarkdown($('replyText'), streamed);
-                  } else if (curEvent === 'sentence' && data.text && !chatMuted) {
-                    sentencesQueued++;
-                    enqueueSentenceTts(data.text, myGen);
-                  } else if (curEvent === 'done') {
-                    donePayload = data;
+            try {
+              const res = IS_LOCAL
+                ? await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: mySignal, body: JSON.stringify(reqPayload) })
+                : await apiFetch('/api/chat/stream', { method: 'POST', signal: mySignal, body: JSON.stringify(reqPayload) });
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (res.ok && res.body && ct.includes('text/event-stream')) {
+                sseOk = true;
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buf = '';
+                let donePayload = null;
+                let curEvent = 'message';
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  buf += decoder.decode(value, { stream: true });
+                  const lines = buf.split(/\r?\n/);
+                  buf = lines.pop() || '';
+                  for (const line of lines) {
+                    if (line.startsWith('event:')) { curEvent = line.slice(6).trim(); continue; }
+                    if (!line.startsWith('data:')) continue;
+                    const raw = line.slice(5).trim();
+                    if (!raw) continue;
+                    try {
+                      const data = JSON.parse(raw);
+                      if (curEvent === 'delta' && data.text) {
+                        streamed += data.text;
+                        renderLuxuryMarkdown($('replyText'), streamed);
+                      } else if (curEvent === 'sentence' && data.text && !chatMuted) {
+                        sentencesQueued++;
+                        enqueueSentenceTts(data.text, myGen);
+                      } else if (curEvent === 'done') {
+                        donePayload = data;
+                      }
+                    } catch {}
                   }
-                } catch {}
+                }
+                d = donePayload || { reply: streamed || 'Nessuna risposta ricevuta.' };
               }
+            } catch (sseErr) {
+              if (sseErr?.name === 'AbortError' || myTurn !== turnSeq) throw sseErr;
+              sseOk = false;
             }
-            const d = donePayload || { reply: streamed || 'Nessuna risposta ricevuta.' };
+            if (!sseOk) {
+              const res = await apiFetch('/api/chat', {
+                method: 'POST',
+                signal: mySignal,
+                body: JSON.stringify({ ...reqPayload, audio: !chatMuted }),
+              });
+              d = await res.json();
+            }
             const reply = d.reply || streamed || 'Nessuna risposta ricevuta.';
-            $('connDot').classList.add('pc');
-            $('connLabel').textContent = 'PC-SWARM';
+            if (IS_LOCAL || d.pcLinked) {
+              $('connDot').classList.add('pc');
+              $('connLabel').textContent = 'PC-SWARM';
+            } else {
+              $('connDot').classList.add('pc');
+              $('connLabel').textContent = 'HOSTINGER H24';
+            }
             if (d.persona && core?.setPersona) core.setPersona(d.persona);
             if (d.wordmark) $('wordmark').textContent = d.wordmark;
             if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
@@ -1576,7 +1654,7 @@
                 }
               } else {
                 let audioUrl = d.audioUrl || null;
-                if (!audioUrl) {
+                if (IS_LOCAL && !audioUrl && !d.audioBase64) {
                   try {
                     const tRes = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
                     if (tRes.ok) {
@@ -1588,53 +1666,8 @@
                 await speakReply(reply, audioUrl, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
               }
             }
-          } else {
-            const res = await apiFetch('/api/chat', {
-              method: 'POST',
-              signal: mySignal,
-              body: JSON.stringify({
-                message: reqMsg,
-                engine: 'auto',
-                forceMode,
-                voiceOnly: fromVoice,
-                audio: !chatMuted,
-                deviceCtx,
-                channel: fromVoice ? 'voice-h24' : 'pwa-chat',
-              }),
-            });
-            const d = await res.json();
-            const reply = d.reply || 'Nessuna risposta ricevuta.';
-            if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
-            renderGeneratedMedia(d.actionData?.generatedImage);
-
-            if (d.pcLinked) {
-              $('connDot').classList.add('pc');
-              $('connLabel').textContent = 'PC-SWARM';
-            }
-            if (d.persona && core?.setPersona) core.setPersona(d.persona);
-            if (d.wordmark) $('wordmark').textContent = d.wordmark;
-            if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
-
-            renderLuxuryMarkdown($('replyText'), reply);
-            showReplyActions(msg, reply);
-            const sRow = $('sourcesRow');
-            sRow.innerHTML = '';
-            for (const src of (d.sources || []).slice(0, 6)) {
-              if (!src?.url) continue;
-              const a = document.createElement('a');
-              a.className = `src-pill ${/drive/i.test(src.source || '') ? 'drive' : ''}`;
-              a.href = src.url;
-              a.target = '_blank';
-              a.rel = 'noopener noreferrer';
-              a.textContent = `${src.source || 'Web'} · ${String(src.title || '').slice(0, 42)}`;
-              sRow.appendChild(a);
-            }
-
-            if (!chatMuted) {
-              // Start progressive sentence-by-sentence Edge Neural HD TTS immediately without blocking!
-              await speakReply(reply, d.audioUrl || null, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
-            }
-          }
+          };
+          await runStreamingOrFallback();
         } catch (e) {
           if (e?.name === 'AbortError' || myTurn !== turnSeq) {
             return;
@@ -2055,6 +2088,7 @@
             const items = (llms?.installed || []).slice(0, 14);
             if (items.length) items.forEach((x) => addPill(x.name, () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'open', app: x.appName || x.id })));
             ['Gmail', 'ChatGPT', 'Gemini', 'Claude', 'WhatsApp', 'Blocco Note'].forEach((n) => addPill(n, () => window.NeuralogDevice.callDesktopOs('/api/os/action', 'POST', { action: 'open', app: n })));
+            addPill('STREETLIB', () => window.open('https://os.streetlib.com/', '_blank', 'noopener'));
             $('p360Hint').innerHTML = 'Comandi vocali PC: <em>"Apri Word"</em>, <em>"Porta in primo piano Chrome"</em>, <em>"Chiedi a ChatGPT: ..."</em>, <em>"Chiudi Blocco Note"</em>, <em>"Blocca schermo"</em>.';
           } else {
             $('p360Title').textContent = '⚡ DESKTOP PWA · COLLEGA OS AGENT';
@@ -2063,6 +2097,7 @@
             addActionBtn('🔄 Riprova Connessione', () => refresh360Panel());
             $('p360SectionLabel').innerHTML = '<strong>Launcher Rapido Web (sempre attivo):</strong>';
             ['gmail', 'chatgpt', 'gemini', 'claude', 'whatsapp', 'telegram', 'youtube', 'spotify'].forEach((k) => addPill(k.toUpperCase(), () => window.NeuralogDevice.openMobileNativeApp(k)));
+            addPill('STREETLIB', () => window.open('https://os.streetlib.com/', '_blank', 'noopener'));
             $('p360Hint').innerHTML = 'Avvio rapido sul PC: <code>node neuralog-os-agent.mjs</code> (zero dipendenze, solo localhost sicuro).';
           }
           return;
@@ -2084,6 +2119,7 @@
         ['gmail', 'chatgpt', 'gemini', 'claude', 'perplexity', 'whatsapp', 'telegram', 'maps', 'youtube', 'spotify', 'drive', 'calendario'].forEach((k) => {
           addPill(k.toUpperCase(), () => window.NeuralogDevice.openMobileNativeApp(k));
         });
+        addPill('STREETLIB', () => window.open('https://os.streetlib.com/', '_blank', 'noopener'));
       }
 
       function switch360Tab(tab) {
@@ -2241,7 +2277,37 @@
       }, 900);
 
       $('btnVoice').addEventListener('pointerdown', () => window.NeuralogVoice?.prepareGesture?.(), { passive: true });
-      $('btnVoice').addEventListener('click', () => toggleVoiceH24(true));
+      $('btnVoice').addEventListener('click', () => { haptic(14); toggleVoiceH24(true); });
+
+      function syncVoiceRateUi() {
+        document.querySelectorAll('#voiceRateGroup .p360-rate-btn').forEach((b) => {
+          b.classList.toggle('active', Math.abs(Number(b.getAttribute('data-rate')) - voiceRate) < 0.02);
+        });
+      }
+      document.querySelectorAll('#voiceRateGroup .p360-rate-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          voiceRate = Number(b.getAttribute('data-rate')) || 1.0;
+          localStorage.setItem(VOICE_RATE_KEY, String(voiceRate));
+          syncVoiceRateUi();
+          haptic(10);
+          setStatus(`VOCE ISABELLA · ${voiceRate.toFixed(voiceRate === 1 ? 1 : 2)}×`, 'idle');
+        });
+      });
+      syncVoiceRateUi();
+
+      document.querySelectorAll('#quickChips .qc-pill').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          haptic(10);
+          const kind = chip.getAttribute('data-chip');
+          if (kind === 'briefing') sendQuery('Dammi il briefing operativo rapido di oggi', false);
+          else if (kind === 'email') sendQuery('Leggi le mie ultime email', false);
+          else if (kind === 'vision') sendQuery('Cosa vedi davanti alla fotocamera?', false, { forceVision: true });
+          else if (kind === 'streetlib') {
+            window.open('https://os.streetlib.com/', '_blank', 'noopener');
+            setStatus('📚 STREETLIB OS APERTO', 'idle');
+          } else if (kind === 'news') sendQuery('Ultime 3 notizie AI importanti di oggi', false, { forceMode: 'web_fast' });
+        });
+      });
 
       // v32.0 Standalone Camera Vision + Real-Time Eye Gaze Tracking (👁)
       $('btnVision')?.addEventListener('click', async () => {
@@ -2341,8 +2407,22 @@
         if (!e.target?.closest?.('#sendGroup')) closeSendMenu();
       });
       document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          setChatOpen(true);
+          setTimeout(() => $('cmdInput')?.focus(), 40);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && $('cmdInput')?.value?.trim()) {
+          e.preventDefault();
+          closeSendMenu();
+          handleSubmitWithMode('immediate', { forceMode: 'osint' });
+          return;
+        }
         if (e.key === 'Escape') {
           closeSendMenu();
+          $('historyModal')?.classList.add('hidden');
+          $('panel360')?.classList.add('hidden');
           if (isBusy || isSpeaking) stopAllGenerationAndVoice(false);
         }
       });
@@ -2437,6 +2517,22 @@
         if (isBusy || isSpeaking) stopAllGenerationAndVoice(false);
         sendQuery(lastUserQuery, false, { forceMode: 'osint' });
       });
+      $('raExportMd')?.addEventListener('click', () => {
+        if (!lastReplyText) return;
+        haptic(10);
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const fname = `neuralog-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.md`;
+        const mdContent = `# NEURALOG — Risposta\n\n**Data:** ${now.toLocaleString('it-IT')}\n${lastUserQuery ? `**Richiesta:** ${lastUserQuery}\n` : ''}\n---\n\n${lastReplyText}\n`;
+        const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = fname;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const b = $('raExportMd');
+        if (b) { b.textContent = '✓ Salvato'; b.classList.add('ok'); setTimeout(() => { b.textContent = '⬇ .md'; b.classList.remove('ok'); }, 1800); }
+      });
 
       // v38.0 History Modal & Proactive Alerts H24
       let liveAlertsCache = [];
@@ -2522,7 +2618,8 @@
         renderLuxuryMarkdown($('replyText'), md);
         showReplyActions('avvisi', md);
         try {
-          if (!IS_LOCAL) await apiFetch('/api/alerts/dismiss', { method: 'POST', body: JSON.stringify({}) });
+          if (IS_LOCAL) await fetch('/api/alerts/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+          else await apiFetch('/api/alerts/dismiss', { method: 'POST', body: JSON.stringify({}) });
         } catch {}
         liveAlertsCache = [];
         $('alertBadge').classList.add('hidden');
