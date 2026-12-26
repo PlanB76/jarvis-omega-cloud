@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-const NEURALOG_VERSION = '37.0-hostinger-perfection';
+const NEURALOG_VERSION = '38.0-hostinger-luxury-master';
 if (is_file(__DIR__ . '/edge_tts.php')) { require_once __DIR__ . '/edge_tts.php'; }
 const PRIVATE_DIR = __DIR__ . '/private';
 const SECRETS_FILE = PRIVATE_DIR . '/secrets.php';
@@ -1706,6 +1706,18 @@ if ($route === 'agent/phone-step' && $method === 'POST') {
     ], 'fast', 220);
     $dec = json_decode($ai['text'], true);
     send_json(['ok' => true, 'step' => is_array($dec) ? $dec : ['action' => 'done', 'reason' => $ai['text']], 'model' => $ai['model']]);
+}
+
+if ($route === 'conversations' && $method === 'GET') {
+    $msgs = store_get('data:messages', []);
+    if (!is_array($msgs)) $msgs = [];
+    $slice = array_slice($msgs, -40);
+    send_json(['ok' => true, 'count' => count($slice), 'messages' => $slice]);
+}
+
+if ($route === 'conversations' && $method === 'DELETE') {
+    store_put('data:messages', []);
+    send_json(['ok' => true, 'cleared' => true]);
 }
 
 if ($route === 'memory/episodic' && $method === 'GET') {

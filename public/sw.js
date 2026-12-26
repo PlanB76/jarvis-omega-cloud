@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neuralog-v37-0';
+const CACHE_NAME = 'neuralog-v38-0';
 const SHELL_ASSETS = [
   './',
   './index.html',
