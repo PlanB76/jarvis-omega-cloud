@@ -85,23 +85,23 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
     }
     #coreCanvas {
-      width: clamp(290px, 52dvh, 460px);
-      height: clamp(290px, 52dvh, 460px);
+      width: clamp(320px, 56dvh, 520px);
+      height: clamp(320px, 56dvh, 520px);
       display: block; cursor: pointer; touch-action: none;
       transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     }
     body.chat-open #coreCanvas {
-      width: clamp(190px, 29dvh, 270px);
-      height: clamp(190px, 29dvh, 270px);
+      width: clamp(215px, 32dvh, 300px);
+      height: clamp(215px, 32dvh, 300px);
     }
     @media (max-width: 600px) {
       #coreCanvas {
-        width: clamp(265px, 45dvh, 360px);
-        height: clamp(265px, 45dvh, 360px);
+        width: clamp(270px, min(48dvh, 92vw), 380px);
+        height: clamp(270px, min(48dvh, 92vw), 380px);
       }
       body.chat-open #coreCanvas {
-        width: clamp(160px, 24dvh, 210px);
-        height: clamp(160px, 24dvh, 210px);
+        width: clamp(175px, min(27dvh, 58vw), 235px);
+        height: clamp(175px, min(27dvh, 58vw), 235px);
       }
     }
 
@@ -152,11 +152,53 @@
       color: var(--ink); font-size: 0.96rem; padding: 8px 0;
     }
     #cmdInput::placeholder { color: rgba(244, 239, 230, 0.38); }
+    #sendGroup {
+      position: relative; display: flex; align-items: center; flex-shrink: 0; gap: 2px;
+    }
     #cmdSend {
-      width: 38px; height: 38px; border-radius: 50%; border: none; flex-shrink: 0;
+      width: 38px; height: 38px; border-radius: 50% 6px 6px 50%; border: none; flex-shrink: 0;
       background: linear-gradient(135deg, var(--gold), #ffd070); color: #0b0904;
       font-weight: 900; font-size: 1rem; cursor: pointer; display: grid; place-items: center;
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
     }
+    #cmdSend.is-stop {
+      background: linear-gradient(135deg, #ff4b4b, #ff7a2e); color: #fff;
+      font-size: 0.92rem; box-shadow: 0 0 18px rgba(255, 75, 75, 0.55);
+    }
+    #cmdSendMenuBtn {
+      width: 24px; height: 38px; border-radius: 6px 50% 50% 6px; border: none; flex-shrink: 0;
+      background: rgba(240, 170, 70, 0.28); color: var(--gold);
+      font-size: 0.78rem; font-weight: 800; cursor: pointer; display: grid; place-items: center;
+      transition: background 0.2s, color 0.2s;
+    }
+    #cmdSendMenuBtn:hover, #cmdSendMenuBtn[aria-expanded="true"] {
+      background: rgba(240, 170, 70, 0.48); color: #fff;
+    }
+    #queueBadge {
+      position: absolute; top: -24px; right: 0; white-space: nowrap;
+      padding: 3px 9px; border-radius: 999px; font-size: 0.62rem; font-weight: 700;
+      letter-spacing: 0.08em; background: rgba(0, 229, 255, 0.18); color: var(--cyan);
+      border: 1px solid rgba(0, 229, 255, 0.45); cursor: pointer; backdrop-filter: blur(8px);
+    }
+    #sendMenu {
+      position: absolute; bottom: calc(100% + 10px); right: 0; z-index: 80;
+      width: min(252px, calc(100vw - 24px)); padding: 6px; border-radius: 14px;
+      background: rgba(8, 13, 24, 0.96); border: 1px solid rgba(240, 170, 70, 0.36);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78); backdrop-filter: blur(18px);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .sm-item {
+      width: 100%; border: none; background: transparent; color: var(--ink);
+      text-align: left; padding: 9px 11px; border-radius: 9px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 0.78rem; font-weight: 600; transition: background 0.15s, color 0.15s;
+    }
+    .sm-item:hover { background: rgba(240, 170, 70, 0.16); color: #fff; }
+    .sm-item.active-mode { background: rgba(0, 229, 255, 0.15); color: var(--cyan); }
+    .sm-item.danger { color: #ff8a80; }
+    .sm-item.danger:hover { background: rgba(255, 75, 75, 0.2); color: #ffd2cd; }
+    .sm-item small { font-size: 0.64rem; color: var(--dim); font-weight: 500; }
+    .sm-sep { height: 1px; background: rgba(255, 255, 255, 0.09); margin: 3px 6px; }
     #replyBox {
       display: none; flex: 1; min-height: 60px; overflow-y: auto;
       padding: 15px 18px; border-radius: 18px;
@@ -180,20 +222,34 @@
     }
     .src-pill.drive { background: rgba(0, 229, 255, 0.08); border-color: rgba(0, 229, 255, 0.3); color: var(--cyan); }
 
-    /* Ultra-Clean Bottom Dock */
+    /* Ultra-Clean Bottom Dock (100% visible on 360px/375px mobile incl. ⚡ 360°) */
     #dock {
-      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 12px) + 12px);
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 10px) + 10px);
       transform: translateX(-50%); z-index: 40;
-      display: flex; align-items: center; gap: 4px; padding: 5px;
-      border-radius: 999px; background: rgba(8, 11, 20, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.11); backdrop-filter: blur(16px);
-      max-width: calc(100vw - 24px);
+      display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px;
+      border-radius: 999px; background: rgba(8, 11, 20, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.13); backdrop-filter: blur(16px);
+      max-width: calc(100vw - 14px);
+      scrollbar-width: none;
     }
+    #dock::-webkit-scrollbar { display: none; }
     .dock-btn {
-      border: none; background: transparent; color: var(--dim);
-      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase;
-      padding: 9px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+      border: none; background: transparent; color: var(--dim); flex-shrink: 0;
+      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase;
+      padding: 9px 13px; border-radius: 999px; cursor: pointer; white-space: nowrap;
       transition: background 0.25s, color 0.25s, box-shadow 0.25s;
+    }
+    @media (max-width: 600px) {
+      #dock {
+        width: calc(100vw - 14px); max-width: 440px;
+        justify-content: space-between; gap: 2px; padding: 4px 5px;
+        overflow-x: auto;
+      }
+      .dock-btn {
+        padding: 8px 8px; font-size: 0.63rem; letter-spacing: 0.04em;
+      }
+      #btnMute, #btnVision { padding: 8px 7px; font-size: 0.86rem; }
+      #btn360 { padding: 8px 9px; font-size: 0.63rem; }
     }
     .dock-btn.active { background: rgba(240, 170, 70, 0.18); color: var(--ink); }
     .dock-btn.mic-on { background: rgba(0, 229, 255, 0.2); color: var(--cyan); box-shadow: 0 0 20px rgba(0, 229, 255, 0.3); }
@@ -304,7 +360,23 @@
         <input id="cmdInput" type="text" placeholder="Parla o scrivi a NEURALOG..." />
         <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log" class="hidden" />
         <button id="btnAttach" type="button" title="Allega immagine, PDF o documento">📎</button>
-        <button id="cmdSend" type="submit" aria-label="Invia">↑</button>
+        <div id="sendGroup">
+          <button id="queueBadge" type="button" class="hidden" title="Clicca per svuotare la coda">IN CODA: 0</button>
+          <button id="cmdSend" type="submit" aria-label="Invia / Stop" title="Invia (diventa ■ Stop mentre parla o scrive)">↑</button>
+          <button id="cmdSendMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Opzioni invio e controllo turno">▾</button>
+          <div id="sendMenu" class="hidden" role="menu" aria-label="Opzioni di invio">
+            <button type="button" class="sm-item active-mode" data-action="immediate" role="menuitem"><span>⚡ Invia subito</span><small>default</small></button>
+            <button type="button" class="sm-item" data-action="queue" role="menuitem"><span>📥 In coda</span><small>FIFO</small></button>
+            <button type="button" class="sm-item" data-action="redirect" role="menuitem"><span>🎯 Reindirizza ora</span><small>interrompe</small></button>
+            <button type="button" class="sm-item" data-action="switch_turn" role="menuitem"><span>🔄 Cambia turno</span><small>nuovo</small></button>
+            <button type="button" class="sm-item danger" data-action="stop" role="menuitem"><span>■ Stop chat e voce</span><small>ESC</small></button>
+            <div class="sm-sep"></div>
+            <button type="button" class="sm-item" data-action="force_osint" role="menuitem"><span>🌐 Forza OSINT Deep</span><small>full-page</small></button>
+            <button type="button" class="sm-item" data-action="force_drive" role="menuitem"><span>📂 Solo Drive / AI-BRAIN</span><small>privato</small></button>
+            <button type="button" class="sm-item" data-action="send_vision" role="menuitem"><span>👁 Invia con Vista Live</span><small>camera</small></button>
+            <button type="button" class="sm-item danger" data-action="clear_all" role="menuitem"><span>🧹 Pulisci coda e chat</span></button>
+          </div>
+        </div>
       </form>
       <div id="replyBox">
         <div id="replyText" class="placeholder">In ascolto e pronta a scrivere in contemporanea.</div>
@@ -327,7 +399,7 @@
   <div id="panel360" class="hidden" role="dialog" aria-label="Pannello Controllo 360° NEURALOG">
     <div class="p360-card">
       <div class="p360-head">
-        <strong id="p360Title">⚡ NEURALOG v27.0 APEX</strong>
+        <strong id="p360Title">⚡ NEURALOG v34.0 APEX-OMNI</strong>
         <button id="p360Close" class="p360-close" type="button">✕</button>
       </div>
       <div class="p360-tabs">
@@ -391,7 +463,7 @@
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
   <script src="./neuralog_voice_engine.js?v=32.0"></script>
-  <script src="./neuralog_core3d.js?v=33.1"></script>
+  <script src="./neuralog_core3d.js?v=34.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -661,10 +733,73 @@
       }
 
       // Natural Human Italian FEMALE Voice Output (IsabellaNeural MP3 -> ElsaNeural -> Female Browser Voice)
-      // v16.1 HYPER-SPEED: Progressive sentence-by-sentence FIFO audio queue
+      // v16.1 HYPER-SPEED + v34.0 Full Turn Control (Abort + Queue + Redirect + Switch Turn + Stop)
       let audioQueue = [];
       let playingQueue = false;
       let queueGen = 0;
+      let activeAbortCtrl = null;
+      let turnSeq = 0;
+      let sendMode = 'immediate'; // immediate | queue | redirect | switch_turn
+      let pendingQueue = []; // [{ text, forceMode, redirect }]
+      let lastTurnBrief = '';
+
+      function updateSendButtonUi() {
+        const sendBtn = $('cmdSend');
+        const badge = $('queueBadge');
+        const inp = $('cmdInput');
+        if (!sendBtn) return;
+        const hasText = Boolean(inp && inp.value.trim().length > 0);
+        const active = Boolean(isBusy || isSpeaking);
+        if (active && !hasText) {
+          sendBtn.classList.add('is-stop');
+          sendBtn.textContent = '■';
+          sendBtn.title = 'Blocca subito chat e parlata';
+          sendBtn.setAttribute('aria-label', 'Stop chat e voce');
+        } else {
+          sendBtn.classList.remove('is-stop');
+          sendBtn.textContent = sendMode === 'queue' ? '📥' : (sendMode === 'redirect' ? '🎯' : (sendMode === 'switch_turn' ? '🔄' : '↑'));
+          sendBtn.title = sendMode === 'queue' ? 'Metti in coda FIFO' : (sendMode === 'redirect' ? 'Reindirizza subito il turno' : (sendMode === 'switch_turn' ? 'Cambia turno adesso' : 'Invia subito'));
+          sendBtn.setAttribute('aria-label', 'Invia');
+        }
+        if (badge) {
+          if (pendingQueue.length > 0) {
+            badge.textContent = `IN CODA: ${pendingQueue.length} ✕`;
+            badge.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+          }
+        }
+        document.querySelectorAll('#sendMenu .sm-item[data-action]').forEach((el) => {
+          const act = el.getAttribute('data-action');
+          el.classList.toggle('active-mode', act === sendMode);
+        });
+      }
+
+      function closeSendMenu() {
+        $('sendMenu')?.classList.add('hidden');
+        $('cmdSendMenuBtn')?.setAttribute('aria-expanded', 'false');
+      }
+
+      function stopAllGenerationAndVoice(clearQueue = false) {
+        turnSeq++;
+        if (activeAbortCtrl) {
+          try { activeAbortCtrl.abort(); } catch {}
+          activeAbortCtrl = null;
+        }
+        stopSpeaking();
+        isBusy = false;
+        if (clearQueue) pendingQueue = [];
+        core?.shake?.(0.55);
+        setStatus('■ INTERROTTO', 'idle');
+        updateSendButtonUi();
+      }
+
+      function drainPendingQueue() {
+        if (isBusy || isSpeaking || pendingQueue.length === 0) return;
+        const next = pendingQueue.shift();
+        updateSendButtonUi();
+        if (next?.text) sendQuery(next.text, false, { forceMode: next.forceMode || 'auto', redirect: Boolean(next.redirect) });
+      }
 
       function stopSpeaking() {
         queueGen++;
@@ -682,6 +817,7 @@
         if ('speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch {}
         }
+        updateSendButtonUi();
       }
 
       function enqueueSentenceTts(sentence, gen) {
@@ -737,6 +873,8 @@
             isSpeaking = false;
             clearInterval(speakingSimTimer);
             restoreIdleOrListeningStatus();
+            updateSendButtonUi();
+            setTimeout(drainPendingQueue, 120);
           }
         }
       }
@@ -778,6 +916,7 @@
           isSpeaking = true;
           setStatus('◉ NEURALOG PARLA', 'speaking');
           startSpeakingPulse();
+          updateSendButtonUi();
 
           let settled = false;
           const maxMs = Math.min(18000, Math.max(4500, clean.length * 95));
@@ -791,6 +930,8 @@
               clearInterval(speakingSimTimer);
               core?.setLipSync?.(0, 0, 0);
               restoreIdleOrListeningStatus();
+              updateSendButtonUi();
+              setTimeout(drainPendingQueue, 120);
             }
             resolve();
           };
@@ -898,9 +1039,12 @@
         return { matched: true, wake: w, persona, text: (m[2] || '').trim() };
       }
 
-      async function sendQuery(text, fromVoice = false) {
+      async function sendQuery(text, fromVoice = false, opts = {}) {
+        const forceMode = opts.forceMode || 'auto';
+        const isRedirect = Boolean(opts.redirect);
+        const forceVision = Boolean(opts.forceVision);
         let msg = String(text || '').trim();
-        if (!msg) return;
+        if (!msg && !forceVision) return;
         unlockAudio();
         // Always interrupt current speech immediately so typing/new commands never get ignored!
         stopSpeaking();
@@ -990,30 +1134,47 @@
 
         if (isBusy) return;
         isBusy = true;
+        const myTurn = ++turnSeq;
+        if (activeAbortCtrl) { try { activeAbortCtrl.abort(); } catch {} }
+        activeAbortCtrl = new AbortController();
+        const mySignal = activeAbortCtrl.signal;
+        updateSendButtonUi();
 
         if (recognition) { try { recognition.abort(); } catch {} }
 
-        setStatus('◈ ELABORAZIONE · OSINT · NCM...', 'osint');
+        const modeTag = forceMode === 'osint' ? 'OSINT DEEP' : (forceMode === 'drive' ? 'SOLO DRIVE' : (forceVision ? 'VISTA LIVE' : 'OSINT · NCM'));
+        setStatus(`◈ ${isRedirect ? 'REINDIRIZZATO · ' : ''}${modeTag}...`, 'osint');
         core?.pulseBurst();
+        core?.nod?.(0.75, 1);
         setChatOpen(true);
 
         if (!fromVoice) $('cmdInput').value = '';
         $('replyText').classList.remove('placeholder');
-        $('replyText').textContent = fromVoice ? `« ${msg} »\n\nSto elaborando…` : 'Sto elaborando…';
+        $('replyText').textContent = fromVoice ? `« ${msg} »\n\nSto elaborando…` : (isRedirect ? `🎯 Reindirizzato: « ${msg} »\n\nSto elaborando…` : 'Sto elaborando…');
         $('sourcesRow').innerHTML = '';
         const mb = $('mediaBox');
         if (mb) { mb.innerHTML = ''; mb.classList.add('hidden'); }
 
+        const reqMsg = (isRedirect && lastTurnBrief)
+          ? `[Reindirizzamento dal turno precedente: "${lastTurnBrief.slice(0, 90)}"] ${msg}`
+          : msg;
+        lastTurnBrief = msg;
+
         try {
-          // v32.0 LIVE CAMERA VISION: when eyes are active and user asks what NEURALOG sees
-          if (window.NeuralogVoice?.isVisionActive?.() && /(cosa\s+vedi|cosa\s+c['’]?[èe]\s+qui|cosa\s+ho\s+in\s+mano|guarda(?:mi)?|chi\s+vedi|descrivi.*vedi|leggi\s+questo|vedi\s+qualcosa)/i.test(msg)) {
-            const snap = window.NeuralogVoice.captureVisionSnapshot?.(640, 0.72);
+          // v32.0/v34.0 LIVE CAMERA VISION: triggered by explicit phrase OR micro-menu "Invia con Vista Live"
+          if (forceVision || (window.NeuralogVoice?.isVisionActive?.() && /(cosa\s+vedi|cosa\s+c['’]?[èe]\s+qui|cosa\s+ho\s+in\s+mano|guarda(?:mi)?|chi\s+vedi|descrivi.*vedi|leggi\s+questo|vedi\s+qualcosa)/i.test(msg))) {
+            if (!window.NeuralogVoice?.isVisionActive?.() && window.NeuralogVoice?.startVision) {
+              try { await window.NeuralogVoice.startVision($('visionPip')); core?.setVisionActive?.(true); $('btnVision')?.classList.add('vision-on'); } catch {}
+            }
+            const snap = window.NeuralogVoice?.captureVisionSnapshot?.(640, 0.72);
             if (snap?.base64) {
               const vRes = await apiFetch('/api/vision', {
                 method: 'POST',
-                body: JSON.stringify({ imageBase64: snap.base64, mimeType: snap.mimeType || 'image/jpeg', prompt: msg }),
+                signal: mySignal,
+                body: JSON.stringify({ imageBase64: snap.base64, mimeType: snap.mimeType || 'image/jpeg', prompt: msg || 'Descrivi chiaramente cosa vedi in camera.' }),
               });
               const vd = await vRes.json().catch(() => ({}));
+              if (myTurn !== turnSeq) return;
               const vReply = vd?.reply || 'Non riesco a vedere chiaramente in questo momento.';
               $('replyText').textContent = vReply;
               if (!chatMuted) await speakReply(vReply, null, null, null);
@@ -1074,9 +1235,11 @@
             const res = await fetch('/api/chat/stream', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              signal: mySignal,
               body: JSON.stringify({
-                message: msg,
+                message: reqMsg,
                 engine: 'auto',
+                forceMode,
                 voiceOnly: fromVoice,
                 audio: false,
                 deviceCtx,
@@ -1159,9 +1322,11 @@
           } else {
             const res = await apiFetch('/api/chat', {
               method: 'POST',
+              signal: mySignal,
               body: JSON.stringify({
-                message: msg,
+                message: reqMsg,
                 engine: 'auto',
+                forceMode,
                 voiceOnly: fromVoice,
                 audio: !chatMuted,
                 deviceCtx,
@@ -1211,16 +1376,24 @@
             }
           }
         } catch (e) {
+          if (e?.name === 'AbortError' || myTurn !== turnSeq) {
+            return;
+          }
           const errTxt = 'Connessione temporaneamente non disponibile.';
           $('replyText').textContent = `${errTxt} (${e.message})`;
           if (fromVoice && !chatMuted) await speakReply(errTxt, null, null, null);
         } finally {
-          isBusy = false;
-          if (voiceH24Active) {
-            setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
-            if (!window.NeuralogVoice?.isVadActive?.() && !window.NeuralogVoice?.isLiveActive?.()) scheduleListenRestart(280);
-          } else {
-            setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
+          if (myTurn === turnSeq) {
+            activeAbortCtrl = null;
+            isBusy = false;
+            updateSendButtonUi();
+            if (voiceH24Active) {
+              setStatus(window.NeuralogVoice?.isLiveActive?.() ? '● LIVE FULL-DUPLEX · TI ASCOLTO' : '● IN ASCOLTO · VOCE ISABELLA IT', 'listening');
+              if (!window.NeuralogVoice?.isVadActive?.() && !window.NeuralogVoice?.isLiveActive?.()) scheduleListenRestart(280);
+            } else {
+              setStatus('DOPPIO TAP SUL LOGO · ASCOLTO ATTIVO', 'idle');
+            }
+            setTimeout(drainPendingQueue, 120);
           }
         }
       }
@@ -1574,9 +1747,9 @@
           box.appendChild(p);
         };
 
-        // MODE 1: Native Android APK (v27.0 APEX)
+        // MODE 1: Native Android APK (v34.0 APEX-OMNI)
         if (window.NeuralogAndroid?.isNativeApp?.()) {
-          $('p360Title').textContent = '⚡ NEURALOG v27.0 APEX';
+          $('p360Title').textContent = '⚡ NEURALOG v34.0 APEX-OMNI';
           let tel = {};
           try { tel = JSON.parse(window.NeuralogAndroid.getDeviceTelemetry() || '{}'); } catch {}
           $('p360Status').textContent = `${tel.model || 'Android'} · APK ${tel.version || '27.0'} · Contatti: ${tel.contactsGranted ? 'ON' : 'OFF'} · Anti-Kill: ${tel.keepAliveRunning ? 'ON' : 'OFF'} · Regole: ${tel.triggersCount ?? 0}`;
@@ -1668,7 +1841,7 @@
         const st = $('p360RulesStatus');
         box.innerHTML = '';
         if (!window.NeuralogAndroid?.listTriggers) {
-          st.textContent = 'Le regole hardware di background sono attive nell\'APK Android v27.0.';
+          st.textContent = 'Le regole hardware di background sono attive nell\'APK Android v29-SAFE (UI live v34.0 APEX-OMNI).';
           $('p360RuleForm')?.classList.add('hidden');
           return;
         }
@@ -1889,10 +2062,102 @@
         $('btnMute').textContent = chatMuted ? '🔇' : '🔊';
         if (chatMuted) stopSpeaking();
       });
+      $('cmdInput')?.addEventListener('input', updateSendButtonUi);
+      $('queueBadge')?.addEventListener('click', () => {
+        pendingQueue = [];
+        updateSendButtonUi();
+        setStatus('CODA SVUOTATA', 'idle');
+      });
+      $('cmdSendMenuBtn')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const menu = $('sendMenu');
+        if (!menu) return;
+        const willOpen = menu.classList.contains('hidden');
+        menu.classList.toggle('hidden', !willOpen);
+        $('cmdSendMenuBtn').setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target?.closest?.('#sendGroup')) closeSendMenu();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeSendMenu();
+          if (isBusy || isSpeaking) stopAllGenerationAndVoice(false);
+        }
+      });
+
+      function handleSubmitWithMode(modeOverride = null, extraOpts = {}) {
+        const raw = $('cmdInput').value.trim();
+        const mode = modeOverride || sendMode;
+        if (!modeOverride && $('cmdSend')?.classList.contains('is-stop') && !raw) {
+          stopAllGenerationAndVoice(false);
+          return;
+        }
+        if (extraOpts.forceVision) {
+          sendQuery(raw || 'Cosa vedi davanti alla fotocamera?', false, { forceVision: true });
+          return;
+        }
+        if (!raw) {
+          if (mode === 'switch_turn' && pendingQueue.length > 0) {
+            stopAllGenerationAndVoice(false);
+            drainPendingQueue();
+          }
+          return;
+        }
+        if (mode === 'queue') {
+          pendingQueue.push({ text: raw, forceMode: extraOpts.forceMode || 'auto', redirect: false });
+          $('cmdInput').value = '';
+          core?.nod?.(0.5, 1);
+          updateSendButtonUi();
+          if (!isBusy && !isSpeaking) drainPendingQueue();
+          else setStatus(`📥 IN CODA (${pendingQueue.length})`, 'listening');
+          return;
+        }
+        if (mode === 'redirect') {
+          stopAllGenerationAndVoice(false);
+          sendQuery(raw, false, { redirect: true, forceMode: extraOpts.forceMode || 'auto' });
+          return;
+        }
+        if (mode === 'switch_turn') {
+          stopAllGenerationAndVoice(false);
+          sendQuery(raw, false, { forceMode: extraOpts.forceMode || 'auto' });
+          return;
+        }
+        if (isBusy || isSpeaking) stopAllGenerationAndVoice(false);
+        sendQuery(raw, false, { forceMode: extraOpts.forceMode || 'auto' });
+      }
+
+      document.querySelectorAll('#sendMenu .sm-item[data-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-action');
+          closeSendMenu();
+          if (act === 'stop') {
+            stopAllGenerationAndVoice(false);
+            return;
+          }
+          if (act === 'clear_all') {
+            stopAllGenerationAndVoice(true);
+            $('replyText').textContent = 'Chat e coda pulite. Pronto per il prossimo comando.';
+            $('replyText').classList.add('placeholder');
+            $('sourcesRow').innerHTML = '';
+            return;
+          }
+          if (act === 'force_osint') { handleSubmitWithMode('immediate', { forceMode: 'osint' }); return; }
+          if (act === 'force_drive') { handleSubmitWithMode('immediate', { forceMode: 'drive' }); return; }
+          if (act === 'send_vision') { handleSubmitWithMode('immediate', { forceVision: true }); return; }
+          sendMode = act;
+          updateSendButtonUi();
+          if ($('cmdInput').value.trim()) handleSubmitWithMode(act);
+        });
+      });
+
       $('cmdForm').addEventListener('submit', (e) => {
         e.preventDefault();
-        sendQuery($('cmdInput').value, false);
+        closeSendMenu();
+        handleSubmitWithMode();
       });
+      updateSendButtonUi();
 
       // PIN Login (Cloud/remote only)
       $('pinForm').addEventListener('submit', async (e) => {

@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-const NEURALOG_VERSION = '31.0-hostinger-sovereign';
+const NEURALOG_VERSION = '34.0-hostinger-apex-omni';
 const PRIVATE_DIR = __DIR__ . '/private';
 const SECRETS_FILE = PRIVATE_DIR . '/secrets.php';
 const SQLITE_FILE = PRIVATE_DIR . '/neuralog_store.sqlite';
@@ -38,6 +38,7 @@ if (extension_loaded('pdo_sqlite')) {
         $PDO = new PDO('sqlite:' . SQLITE_FILE);
         $PDO->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $PDO->exec('CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated_at TEXT NOT NULL)');
+        $PDO->exec('CREATE TABLE IF NOT EXISTS episodic_memories (id TEXT PRIMARY KEY, entity TEXT NOT NULL, relation TEXT NOT NULL, fact TEXT NOT NULL, tags TEXT DEFAULT "", importance REAL DEFAULT 0.7, updated_at TEXT NOT NULL)');
         $STORAGE_MODE = 'sqlite';
     } catch (Throwable $e) {
         $PDO = null;
@@ -595,7 +596,188 @@ function fetch_osint_deep(string $query): array {
             $sources[] = ['title' => (string)$repo['full_name'], 'url' => (string)($repo['html_url'] ?? ''), 'source' => 'GitHub'];
         }
     }
-    return ['lines' => $lines, 'sources' => $sources];
+    $deepExcerpts = fetch_deep_page_excerpts($sources, 3);
+    if (!empty($deepExcerpts)) {
+        $lines[] = '';
+        $lines[] = '=== CONTENUTO FULL-PAGE ESTRATTO ===';
+        foreach ($deepExcerpts as $ex) {
+            $lines[] = '[' . $ex['source'] . ' · FULL-PAGE] ' . $ex['title'] . ': ' . $ex['excerpt'];
+        }
+    }
+    return ['lines' => $lines, 'sources' => $sources, 'deepPages' => count($deepExcerpts)];
+}
+
+// ─── Deep-Web Full-Page Scraper & HTML→Markdown Reader (Jina/Crawl4AI style) ─
+function is_safe_public_url(string $url): bool {
+    if (!preg_match('#^https?://#i', $url)) return false;
+    $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+    if ($host === '' || $host === 'localhost' || str_ends_with($host, '.local')) return false;
+    if (preg_match('/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/', $host)) return false;
+    return true;
+}
+
+function html_to_clean_excerpt(string $html, int $maxChars = 1400): string {
+    $clean = preg_replace('#<(script|style|noscript|svg|nav|footer|header|aside|form)[^>]*>[\s\S]*?</\1>#i', ' ', $html) ?? $html;
+    $clean = preg_replace('#<!--[\s\S]*?-->#', ' ', $clean) ?? $clean;
+    $clean = preg_replace('#</(p|div|h[1-6]|li|br|tr|article|section)>#i', "\n", $clean) ?? $clean;
+    $clean = strip_tags($clean);
+    $clean = html_entity_decode($clean, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $clean = preg_replace('/[ \t]+/', ' ', $clean) ?? $clean;
+    $clean = preg_replace('/\n{3,}/', "\n\n", $clean) ?? $clean;
+    $lines = [];
+    foreach (explode("\n", $clean) as $ln) {
+        $t = trim($ln);
+        if (mb_strlen($t, 'UTF-8') >= 35) $lines[] = $t;
+    }
+    return mb_substr(implode(' | ', array_slice($lines, 0, 12)), 0, $maxChars, 'UTF-8');
+}
+
+function fetch_deep_page_excerpts(array $sources, int $maxPages = 3): array {
+    $targets = [];
+    $meta = [];
+    $idx = 0;
+    foreach ($sources as $s) {
+        $u = trim((string)($s['url'] ?? ''));
+        if (!is_safe_public_url($u)) continue;
+        // Skip opaque RSS redirect stubs / binary assets
+        if (preg_match('#news\.google\.com/rss/articles|\.(pdf|zip|png|jpg|jpeg|webp|mp4|mp3)(\?|$)#i', $u)) continue;
+        $key = 'p' . $idx;
+        $targets[$key] = $u;
+        $meta[$key] = ['title' => (string)($s['title'] ?? $u), 'url' => $u, 'source' => (string)($s['source'] ?? 'Web')];
+        $idx++;
+        if ($idx >= $maxPages) break;
+    }
+    if (empty($targets)) return [];
+    $fetched = curl_multi_get($targets, 2800);
+    $out = [];
+    foreach ($fetched as $k => $resp) {
+        $body = (string)($resp['body'] ?? '');
+        if (($resp['status'] ?? 0) >= 200 && ($resp['status'] ?? 0) < 400 && strlen($body) > 300) {
+            $excerpt = html_to_clean_excerpt($body, 1400);
+            if (mb_strlen($excerpt, 'UTF-8') >= 80) {
+                $out[] = [
+                    'title' => $meta[$k]['title'],
+                    'url' => $meta[$k]['url'],
+                    'source' => $meta[$k]['source'],
+                    'excerpt' => $excerpt,
+                ];
+            }
+        }
+    }
+    return $out;
+}
+
+// ─── Episodic Temporal Memory (Mem0 / Graphiti style on SQLite) ──────────────
+function mem0_all(int $limit = 120): array {
+    global $PDO, $STORAGE_MODE;
+    if ($STORAGE_MODE === 'sqlite' && $PDO) {
+        try {
+            $st = $PDO->prepare('SELECT id, entity, relation, fact, tags, importance, updated_at FROM episodic_memories ORDER BY updated_at DESC LIMIT :lim');
+            $st->bindValue(':lim', $limit, PDO::PARAM_INT);
+            $st->execute();
+            return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+    $arr = store_get('data:episodic_memories', []);
+    return is_array($arr) ? array_slice($arr, 0, $limit) : [];
+}
+
+function mem0_upsert(string $entity, string $relation, string $fact, string $tags = '', float $importance = 0.72): array {
+    global $PDO, $STORAGE_MODE;
+    $entityClean = mb_substr(trim($entity), 0, 80, 'UTF-8');
+    $relClean = mb_substr(trim($relation), 0, 60, 'UTF-8');
+    $factClean = mb_substr(trim($fact), 0, 400, 'UTF-8');
+    if ($entityClean === '' || $factClean === '') return ['ok' => false];
+    $id = substr(sha1(normalize_dedup_key($entityClean) . '|' . normalize_dedup_key($relClean)), 0, 24);
+    $now = gmdate('c');
+    $imp = max(0.1, min(1.0, $importance));
+    if ($STORAGE_MODE === 'sqlite' && $PDO) {
+        try {
+            $st = $PDO->prepare('INSERT INTO episodic_memories (id, entity, relation, fact, tags, importance, updated_at) VALUES (:id, :e, :r, :f, :t, :i, :u) ON CONFLICT(id) DO UPDATE SET fact = excluded.fact, tags = excluded.tags, importance = excluded.importance, updated_at = excluded.updated_at');
+            $st->execute([':id' => $id, ':e' => $entityClean, ':r' => $relClean, ':f' => $factClean, ':t' => $tags, ':i' => $imp, ':u' => $now]);
+            return ['ok' => true, 'id' => $id, 'entity' => $entityClean, 'relation' => $relClean, 'fact' => $factClean, 'updated_at' => $now];
+        } catch (Throwable $e) {
+            return ['ok' => false];
+        }
+    }
+    $arr = store_get('data:episodic_memories', []);
+    if (!is_array($arr)) $arr = [];
+    $arr = array_values(array_filter($arr, fn($x) => ($x['id'] ?? '') !== $id));
+    array_unshift($arr, ['id' => $id, 'entity' => $entityClean, 'relation' => $relClean, 'fact' => $factClean, 'tags' => $tags, 'importance' => $imp, 'updated_at' => $now]);
+    store_put('data:episodic_memories', array_slice($arr, 0, 400));
+    return ['ok' => true, 'id' => $id, 'entity' => $entityClean, 'relation' => $relClean, 'fact' => $factClean, 'updated_at' => $now];
+}
+
+function mem0_extract_and_upsert(string $userMsg, string $reply, string $mode): void {
+    $raw = trim($userMsg);
+    if (mb_strlen($raw, 'UTF-8') < 8) return;
+    $known = ['sicurissimo', 'neuralog', 'jarvis', 'mausbot', 'ai-brain', 'mircopregnolato', 'self-publishing', 'hostinger', 'whatsapp', 'gmail', 'telegram'];
+    $low = mb_strtolower($raw, 'UTF-8');
+    $entity = '';
+    foreach ($known as $k) {
+        if (str_contains($low, $k)) { $entity = strtoupper($k); break; }
+    }
+    if (preg_match('/(preferisco|da oggi|ricorda|memorizza|devo|scadenza|entro il|appuntamento|obiettivo|priorit[àa]|stato di)/iu', $raw, $m)) {
+        $rel = mb_strtolower(trim($m[1]), 'UTF-8');
+        if ($entity === '') $entity = 'MIRCO';
+        $tags = 'auto,' . $mode . ',' . $rel;
+        $imp = preg_match('/(ricorda|memorizza|preferisco|da oggi|scadenza|priorit)/iu', $raw) ? 0.94 : 0.78;
+        mem0_upsert($entity, $rel, $raw, $tags, $imp);
+    } elseif ($entity !== '' && $mode === 'osint' && mb_strlen($reply, 'UTF-8') > 80) {
+        mem0_upsert($entity, 'osint_update', mb_substr($reply, 0, 280, 'UTF-8'), 'osint,h24', 0.80);
+    }
+}
+
+function mem0_recall(string $query, int $limit = 8): string {
+    $all = mem0_all(80);
+    if (empty($all)) return '';
+    $terms = extract_drive_terms($query);
+    $scored = [];
+    foreach ($all as $m) {
+        $hay = mb_strtolower(($m['entity'] ?? '') . ' ' . ($m['relation'] ?? '') . ' ' . ($m['fact'] ?? '') . ' ' . ($m['tags'] ?? ''), 'UTF-8');
+        $score = (float)($m['importance'] ?? 0.6) * 0.6;
+        foreach ($terms as $t) {
+            if ($t !== '' && str_contains($hay, $t)) $score += 1.4;
+        }
+        $scored[] = ['score' => $score, 'm' => $m];
+    }
+    usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
+    $lines = [];
+    foreach (array_slice($scored, 0, $limit) as $row) {
+        $mm = $row['m'];
+        $lines[] = '- [' . ($mm['entity'] ?? 'INFO') . ' · ' . ($mm['relation'] ?? 'fatto') . ' · ' . substr((string)($mm['updated_at'] ?? ''), 0, 10) . '] ' . ($mm['fact'] ?? '');
+    }
+    return empty($lines) ? '' : "=== MEMORIA EPISODICA TEMPORALE (MEM0/GRAPHITI) ===\n" . implode("\n", $lines);
+}
+
+// ─── Proactive Alerts H24 ────────────────────────────────────────────────────
+function alerts_list(): array {
+    $arr = store_get('data:proactive_alerts', []);
+    return is_array($arr) ? $arr : [];
+}
+
+function alerts_push(string $title, string $message, string $category = 'system', string $severity = 'medium'): array {
+    $arr = alerts_list();
+    $dk = normalize_dedup_key($title);
+    foreach ($arr as $a) {
+        if (empty($a['dismissed']) && normalize_dedup_key((string)($a['title'] ?? '')) === $dk) {
+            return $a;
+        }
+    }
+    $item = [
+        'id' => 'al_' . uniqid(),
+        'title' => mb_substr(trim($title), 0, 120, 'UTF-8'),
+        'message' => mb_substr(trim($message), 0, 400, 'UTF-8'),
+        'category' => $category,
+        'severity' => $severity,
+        'dismissed' => false,
+        'createdAt' => gmdate('c'),
+    ];
+    array_unshift($arr, $item);
+    store_put('data:proactive_alerts', array_slice($arr, 0, 60));
+    return $item;
 }
 
 function search_drive_memory(string $userMsg, bool $includeDriveIndex = true): array {
@@ -800,12 +982,19 @@ function run_h24_evolution_cycle(string $trigger = 'auto-6h'): array {
         $wj = json_decode($res['weather']['body'], true);
         if (!empty($wj['current_weather'])) {
             $cw = $wj['current_weather'];
+            $wCode = (int)($cw['weathercode'] ?? 0);
             $weatherLine = 'Milano: ' . $cw['temperature'] . '°C, vento ' . $cw['windspeed'] . ' km/h';
+            if ($wCode >= 51 || ((float)($cw['windspeed'] ?? 0)) >= 35) {
+                alerts_push('Allerta meteo Milano', $weatherLine . ' (codice WMO ' . $wCode . ')', 'weather', $wCode >= 95 ? 'high' : 'medium');
+            }
         }
     }
     $news = parse_rss_items($res['bnews']['body'] ?? '', 'Bing News', 5);
     if (empty($news['lines'])) {
         $news = parse_rss_items($res['gnews']['body'] ?? '', 'Google News', 5);
+    }
+    if (!empty($news['sources'][0]['title'])) {
+        alerts_push('Radar AI H24', (string)$news['sources'][0]['title'], 'news', 'low');
     }
     $briefing = [
         'updatedAt' => gmdate('c'),
@@ -875,6 +1064,7 @@ if ($route === 'health' && $method === 'GET') {
     $drive = store_get('data:drive_index_compact', []);
     $learned = store_get('data:learned_knowledge', []);
     $sots = store_get('data:sot_registry', []);
+    $alertsActive = array_values(array_filter(alerts_list(), fn($a) => empty($a['dismissed'])));
     send_json([
         'ok' => true,
         'version' => NEURALOG_VERSION,
@@ -888,6 +1078,8 @@ if ($route === 'health' && $method === 'GET') {
         'driveItems' => is_array($drive) ? count($drive) : 0,
         'learned' => is_array($learned) ? count($learned) : 0,
         'sot' => is_array($sots) ? count($sots) : 0,
+        'episodicMemories' => count(mem0_all(200)),
+        'alertsCount' => count($alertsActive),
         'ts' => gmdate('c'),
     ]);
 }
@@ -1042,49 +1234,62 @@ if ($route === 'chat' && $method === 'POST') {
         $learnedNow = true;
     }
 
-    // Balanced Research Router
+    // Balanced Research Router (supports optional forceMode from Send Micro-Menu)
     $t0 = microtime(true);
-    $mode = classify_research_intent($userMsg);
+    $forceMode = strtolower(trim((string)($b['forceMode'] ?? 'auto')));
+    $mode = in_array($forceMode, ['direct', 'drive', 'web_fast', 'osint', 'balanced'], true)
+        ? $forceMode
+        : classify_research_intent($userMsg);
+    $readUrl = trim((string)($b['readUrl'] ?? ''));
     $webBlock = '';
     $webSources = [];
+    if ($readUrl !== '' && is_safe_public_url($readUrl)) {
+        $ex = fetch_deep_page_excerpts([['title' => $readUrl, 'url' => $readUrl, 'source' => 'Web Page']], 1);
+        if (!empty($ex)) {
+            $webBlock .= "\n\n=== PAGINA WEB LETTA LIVE ===\n" . $ex[0]['excerpt'];
+            $webSources[] = ['title' => $ex[0]['title'], 'url' => $readUrl, 'source' => 'Full-Page'];
+        }
+    }
     if ($mode === 'direct') {
         $mem = search_drive_memory($userMsg, false);
     } elseif ($mode === 'drive') {
         $mem = search_drive_memory($userMsg, true);
-        if ($mem['driveHits'] === 0 && preg_match('/(cosa|chi|come|quando|prezz|news|notizi|2026|2025)/iu', $userMsg)) {
+        if ($forceMode !== 'drive' && $mem['driveHits'] === 0 && preg_match('/(cosa|chi|come|quando|prezz|news|notizi|2026|2025)/iu', $userMsg)) {
             $fw = fetch_web_fast($userMsg, false);
             if (!empty($fw['lines'])) {
-                $webBlock = "\n\n=== RICERCA WEB VELOCE (FALLBACK) ===\n" . implode("\n", $fw['lines']);
-                $webSources = $fw['sources'];
+                $webBlock .= "\n\n=== RICERCA WEB VELOCE (FALLBACK) ===\n" . implode("\n", $fw['lines']);
+                $webSources = array_merge($webSources, $fw['sources']);
             }
         }
     } elseif ($mode === 'web_fast') {
         $mem = search_drive_memory($userMsg, false);
         $fw = fetch_web_fast($userMsg, false);
         if (!empty($fw['lines'])) {
-            $webBlock = "\n\n=== RICERCA WEB VELOCE (3 FONTI LIVE) ===\n" . implode("\n", $fw['lines']);
-            $webSources = $fw['sources'];
+            $webBlock .= "\n\n=== RICERCA WEB VELOCE (3 FONTI LIVE) ===\n" . implode("\n", $fw['lines']);
+            $webSources = array_merge($webSources, $fw['sources']);
         }
     } elseif ($mode === 'osint') {
         $mem = search_drive_memory($userMsg, true);
         $os = fetch_osint_deep($userMsg);
         if (!empty($os['lines'])) {
-            $webBlock = "\n\n=== RICERCA OSINT MULTI-FONTE (6 FONTI LIVE — TRIANGOLA E CREA LA SOT) ===\n" . implode("\n", $os['lines']);
-            $webSources = $os['sources'];
+            $webBlock .= "\n\n=== RICERCA OSINT DEEP FULL-PAGE (6 FONTI + LETTURA PAGINE REALI — TRIANGOLA E CREA LA SOT) ===\n" . implode("\n", $os['lines']);
+            $webSources = array_merge($webSources, $os['sources']);
         }
     } else {
         $mem = search_drive_memory($userMsg, true);
         $fw = fetch_web_fast($userMsg, true);
         if (!empty($fw['lines'])) {
-            $webBlock = "\n\n=== RICERCA EQUILIBRATA WEB + DRIVE ===\n" . implode("\n", $fw['lines']);
-            $webSources = $fw['sources'];
+            $webBlock .= "\n\n=== RICERCA EQUILIBRATA WEB + DRIVE ===\n" . implode("\n", $fw['lines']);
+            $webSources = array_merge($webSources, $fw['sources']);
         }
     }
     $searchMs = (int)round((microtime(true) - $t0) * 1000);
     $allSources = array_slice(array_merge($mem['sources'], $webSources), 0, 10);
+    $mem0Block = mem0_recall($userMsg, 8);
+    if ($mem0Block !== '') $mem0Block = "\n\n" . $mem0Block;
 
     $voiceRule = $voiceOnly ? "\nMODALITÀ VOCE PURA: rispondi in italiano parlato naturale e fluido (2-3 frasi concise, ZERO markdown, ZERO URL letti a voce)." : '';
-    $sys = "Sei NEURALOG, Chief of Staff AI personale di Mirco Pregnolato, attiva H24 su server sovrano Hostinger anche a PC spento.{$voiceRule}\nMODALITÀ RICERCA ATTIVA: " . strtoupper($mode) . " (Drive + Memoria + Web equilibrati). Rispondi in italiano chiaro, diretto e concreto basandoti SOLO sulle fonti reali qui sotto quando presenti.\n\n" . $mem['text'] . $webBlock;
+    $sys = "Sei NEURALOG, Chief of Staff AI personale di Mirco Pregnolato, attiva H24 su server sovrano Hostinger anche a PC spento.{$voiceRule}\nMODALITÀ RICERCA ATTIVA: " . strtoupper($mode) . " (Drive + Memoria Episodica + Web Deep Full-Page). Rispondi in italiano chiaro, diretto e concreto basandoti SOLO sulle fonti reali qui sotto quando presenti.\n\n" . $mem['text'] . $mem0Block . $webBlock;
 
     $histRaw = store_get('data:messages', []);
     if (!is_array($histRaw)) $histRaw = [];
@@ -1097,11 +1302,12 @@ if ($route === 'chat' && $method === 'POST') {
     $ai = call_swarm_llm($msgs, $engine, $voiceOnly ? 320 : 850);
     $finalReply = $learnedNow ? ('Memorizzato permanentemente su Hostinger! ' . $ai['text']) : $ai['text'];
 
-    // Persist chat history & self-evolution in SQLite
+    // Persist chat history, episodic memory & self-evolution in SQLite
     $histRaw[] = ['role' => 'user', 'content' => $userMsg, 'ts' => gmdate('c')];
     $histRaw[] = ['role' => 'assistant', 'content' => $finalReply, 'ts' => gmdate('c')];
     store_put('data:messages', array_slice($histRaw, -60));
     evolve_from_turn($userMsg, $finalReply, $mode, $allSources);
+    mem0_extract_and_upsert($userMsg, $finalReply, $mode);
 
     send_json([
         'ok' => true,
@@ -1248,6 +1454,57 @@ if ($route === 'agent/phone-step' && $method === 'POST') {
     ], 'fast', 220);
     $dec = json_decode($ai['text'], true);
     send_json(['ok' => true, 'step' => is_array($dec) ? $dec : ['action' => 'done', 'reason' => $ai['text']], 'model' => $ai['model']]);
+}
+
+if ($route === 'memory/episodic' && $method === 'GET') {
+    $items = mem0_all(100);
+    send_json(['ok' => true, 'count' => count($items), 'items' => $items, 'storage' => $STORAGE_MODE]);
+}
+
+if ($route === 'memory/episodic' && $method === 'POST') {
+    $b = read_json_body();
+    $res = mem0_upsert(
+        (string)($b['entity'] ?? 'MIRCO'),
+        (string)($b['relation'] ?? 'nota'),
+        (string)($b['fact'] ?? ''),
+        (string)($b['tags'] ?? 'manual'),
+        (float)($b['importance'] ?? 0.85)
+    );
+    send_json($res, !empty($res['ok']) ? 200 : 400);
+}
+
+if ($route === 'alerts/live' && $method === 'GET') {
+    $active = array_values(array_filter(alerts_list(), fn($a) => empty($a['dismissed'])));
+    send_json(['ok' => true, 'count' => count($active), 'alerts' => $active]);
+}
+
+if ($route === 'alerts/create' && $method === 'POST') {
+    $b = read_json_body();
+    $t = trim((string)($b['title'] ?? ''));
+    if ($t === '') send_json(['ok' => false, 'error' => 'title obbligatorio'], 400);
+    $item = alerts_push($t, (string)($b['message'] ?? ''), (string)($b['category'] ?? 'custom'), (string)($b['severity'] ?? 'medium'));
+    send_json(['ok' => true, 'alert' => $item]);
+}
+
+if ($route === 'alerts/dismiss' && $method === 'POST') {
+    $b = read_json_body();
+    $id = (string)($b['id'] ?? '');
+    $arr = alerts_list();
+    foreach ($arr as &$a) {
+        if ($id === '' || ($a['id'] ?? '') === $id) $a['dismissed'] = true;
+    }
+    unset($a);
+    store_put('data:proactive_alerts', $arr);
+    send_json(['ok' => true]);
+}
+
+if ($route === 'web/read-url' && $method === 'POST') {
+    $b = read_json_body();
+    $u = trim((string)($b['url'] ?? ''));
+    if (!is_safe_public_url($u)) send_json(['ok' => false, 'error' => 'URL pubblico non valido'], 400);
+    $ex = fetch_deep_page_excerpts([['title' => $u, 'url' => $u, 'source' => 'Web']], 1);
+    if (empty($ex)) send_json(['ok' => false, 'error' => 'Pagina non leggibile'], 502);
+    send_json(['ok' => true, 'page' => $ex[0]]);
 }
 
 send_json(['ok' => false, 'error' => 'Endpoint non trovato: /api/' . $route], 404);

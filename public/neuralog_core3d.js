@@ -238,6 +238,7 @@
     uniform float uGazeY;
     uniform float uBrowLift;
     uniform float uBrowTilt;
+    uniform float uSmile;
     uniform float uVision;
     uniform float uYaw;
     uniform vec3 uPrimary;
@@ -363,6 +364,15 @@
       float tiltR = -(uv.x - BROW_R.x) * 8.0 * uBrowTilt;
       uv.y += browMaskL * (uBrowLift + tiltL);
       uv.y += browMaskR * (uBrowLift + tiltR);
+
+      // 1b. Subtle warm smile corner lift (100% NaN-free!)
+      if (uSmile > 0.01) {
+        float scL = (uv.x - (MOUTH_X - MOUTH_HW)) / 0.048;
+        float scR = (uv.x - (MOUTH_X + MOUTH_HW)) / 0.048;
+        float scY = (uv.y - MOUTH_Y) / 0.042;
+        float smileMask = exp(-(scY * scY)) * (exp(-(scL * scL)) + exp(-(scR * scR)));
+        uv.y += smileMask * uSmile * 0.0085;
+      }
 
       // 2. Real-time articulated lip-sync (mouth opening + jaw/chin displacement)
       float openAmt = clamp(uLipOpen, 0.0, 1.0);
@@ -673,6 +683,7 @@
       uGazeY: gl.getUniformLocation(prog, 'uGazeY'),
       uBrowLift: gl.getUniformLocation(prog, 'uBrowLift'),
       uBrowTilt: gl.getUniformLocation(prog, 'uBrowTilt'),
+      uSmile: gl.getUniformLocation(prog, 'uSmile'),
       uVision: gl.getUniformLocation(prog, 'uVision'),
       uPrimary: gl.getUniformLocation(prog, 'uPrimary'),
       uSecondary: gl.getUniformLocation(prog, 'uSecondary'),
@@ -716,6 +727,7 @@
         gl.uniform1f(locs.uGazeY, u.gazeY);
         gl.uniform1f(locs.uBrowLift, u.browLift);
         gl.uniform1f(locs.uBrowTilt, u.browTilt);
+        gl.uniform1f(locs.uSmile, u.smile);
         gl.uniform1f(locs.uVision, u.vision);
         gl.uniform3fv(locs.uPrimary, u.primary);
         gl.uniform3fv(locs.uSecondary, u.secondary);
@@ -795,6 +807,26 @@
     let dragOffX = 0, dragOffY = 0;
     let dragging = false, moved = false, lastX = 0, lastY = 0, lastTapTs = 0, tapTimer = null;
     let saccadeX = 0, saccadeY = 0, nextSaccadeTs = 1800;
+
+    // Living gestures: nod, shake & micro-smile
+    let nodTimer = 0, nodDuration = 0.72, nodStrength = 0, nodFreq = 2.0, lastAutoNodTs = 0;
+    let shakeTimer = 0, shakeDuration = 0.56, shakeStrength = 0;
+    let targetSmile = 0.25, smoothSmile = 0.25;
+
+    function triggerNod(strength = 1.0, count = 2) {
+      nodStrength = clamp(Number(strength) || 1.0, 0.2, 1.4);
+      nodFreq = clamp(Number(count) || 2, 1, 3);
+      nodDuration = 0.36 * nodFreq + 0.12;
+      nodTimer = nodDuration;
+      targetSmile = Math.max(targetSmile, 0.55);
+      triggerBlink(false);
+    }
+    function triggerShake(strength = 1.0) {
+      shakeStrength = clamp(Number(strength) || 1.0, 0.2, 1.4);
+      shakeDuration = 0.56;
+      shakeTimer = shakeDuration;
+      targetSmile = 0.05;
+    }
 
     // Organic blinking
     let blinkVal = 0;
@@ -979,19 +1011,39 @@
       gazeX = lerp(gazeX, gxTgt, 0.11);
       gazeY = lerp(gazeY, gyTgt, 0.11);
 
-      // Organic head rotation (yaw/pitch/roll)
-      const idleYaw = Math.sin(t * 0.46) * 0.055;
-      const idlePitch = Math.sin(t * 0.33 + 1.1) * 0.028;
-      const speakNod = state === 'speaking' ? Math.sin(t * 3.1) * 0.022 + smoothLipEnergy * 0.022 : 0;
-      const listenTilt = state === 'listening' ? 0.045 : (state === 'speaking' ? Math.sin(t * 1.4) * 0.022 : 0);
+      // Organic head rotation (yaw/pitch/roll) + nod & shake gestures
+      const idleYaw = Math.sin(t * 0.46) * 0.058;
+      const idlePitch = Math.sin(t * 0.33 + 1.1) * 0.030;
+      const speakNod = state === 'speaking' ? Math.sin(t * 3.1) * 0.025 + smoothLipEnergy * 0.025 : 0;
+      const listenTilt = state === 'listening' ? 0.048 : (state === 'speaking' ? Math.sin(t * 1.4) * 0.024 : 0);
+
+      let gesturePitch = 0;
+      if (nodTimer > 0) {
+        nodTimer = Math.max(0, nodTimer - dt);
+        const p = 1.0 - (nodTimer / nodDuration);
+        const env = Math.sin(p * Math.PI);
+        gesturePitch = Math.sin(p * Math.PI * 2.0 * nodFreq) * env * 0.095 * nodStrength;
+      }
+      let gestureYaw = 0;
+      if (shakeTimer > 0) {
+        shakeTimer = Math.max(0, shakeTimer - dt);
+        const p = 1.0 - (shakeTimer / shakeDuration);
+        const env = Math.sin(p * Math.PI);
+        gestureYaw = Math.sin(p * Math.PI * 4.0) * env * 0.11 * shakeStrength;
+      }
+
+      // Context-aware gentle smile
+      const baseSmile = state === 'listening' ? 0.46 : (state === 'idle' ? 0.24 : (state === 'speaking' ? 0.18 : 0.04));
+      smoothSmile = lerp(smoothSmile, Math.max(baseSmile, targetSmile), 0.08);
+      targetSmile = lerp(targetSmile, baseSmile, 0.03);
 
       if (!dragging) {
         dragOffX *= 0.988;
         dragOffY *= 0.988;
       }
-      headRotY = lerp(headRotY, clamp(gazeX * 0.16 + idleYaw + dragOffY, -0.34, 0.34), 0.07);
-      headRotX = lerp(headRotX, clamp(gazeY * 0.09 + idlePitch + speakNod + dragOffX, -0.20, 0.20), 0.07);
-      const roll = Math.sin(t * 0.39) * 0.014 + listenTilt;
+      headRotY = lerp(headRotY, clamp(gazeX * 0.17 + idleYaw + dragOffY + gestureYaw, -0.34, 0.34), 0.09);
+      headRotX = lerp(headRotX, clamp(gazeY * 0.10 + idlePitch + speakNod + dragOffX + gesturePitch, -0.22, 0.22), 0.11);
+      const roll = Math.sin(t * 0.39) * 0.015 + listenTilt;
       const breath = Math.sin(t * 1.45) * 0.5 + 0.5;
 
       // Blink state machine
@@ -1073,7 +1125,7 @@
         }
       }
 
-      // 4. Pass 1 — WebGL 3D Living Avatar (or clean Canvas2D fallback)
+      // 4. Pass 1 — WebGL 3D Living Avatar (larger hero zoom v34.0)
       if (imgReady && glAvatar) {
         glAvatar.render({
           yaw: headRotY,
@@ -1083,14 +1135,15 @@
           lipOpen: smoothLipOpen,
           lipWidth: smoothLipWidth,
           lipEnergy: smoothLipEnergy,
-          zoom: 1.07 + smoothAudio * 0.022,
+          zoom: 1.16 + smoothAudio * 0.028 + (state === 'speaking' || state === 'listening' ? 0.018 : 0),
           time: t,
           audio: smoothAudio,
           blink: blinkVal,
           gazeX,
           gazeY,
-          browLift: curPal.browLift + (state === 'speaking' ? Math.sin(t * 2.8) * 0.002 : 0),
+          browLift: curPal.browLift + (nodTimer > 0 ? 0.005 : 0) + (state === 'speaking' ? Math.sin(t * 2.8) * 0.0025 : 0),
           browTilt: curPal.browTilt,
+          smile: smoothSmile,
           vision: smoothVision,
           primary: rgbNorm(curPal.primary),
           secondary: rgbNorm(curPal.secondary),
@@ -1144,7 +1197,15 @@
       setAudioLevel(lvl) {
         const v = Number(lvl) || 0;
         if (v > targetAudio) targetAudio = clamp(v, 0, 1);
+        // Auto-nod gently while actively listening to Mirco speak!
+        if (state === 'listening' && v > 0.24 && performance.now() - lastAutoNodTs > 2400) {
+          lastAutoNodTs = performance.now();
+          triggerNod(0.62, 1);
+        }
       },
+      nod(strength = 1.0, count = 2) { triggerNod(strength, count); },
+      shake(strength = 1.0) { triggerShake(strength); },
+      setSmile(amount = 0.4) { targetSmile = clamp(Number(amount) || 0, 0, 1); },
       setLipSync(open, widthArg = 0, energy = 0) {
         targetLipOpen = clamp(Number(open) || 0, 0, 1);
         targetLipWidth = clamp(Number(widthArg) || 0, -1, 1);
@@ -1166,7 +1227,7 @@
       },
       getDebugInfo() {
         return {
-          version: '33.0',
+          version: '34.0',
           webglActive: Boolean(glAvatar),
           imgReady,
           imgSize: imgReady ? [avatarImg.naturalWidth, avatarImg.naturalHeight] : [0, 0],
@@ -1174,6 +1235,8 @@
           lipOpen: Number(smoothLipOpen.toFixed(3)),
           blink: Number(blinkVal.toFixed(3)),
           gaze: [Number(gazeX.toFixed(3)), Number(gazeY.toFixed(3))],
+          nodding: nodTimer > 0,
+          smile: Number(smoothSmile.toFixed(3)),
           visionActive,
         };
       },
