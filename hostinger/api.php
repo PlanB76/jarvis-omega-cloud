@@ -11,7 +11,8 @@
  */
 declare(strict_types=1);
 
-const NEURALOG_VERSION = '34.0-hostinger-apex-omni';
+const NEURALOG_VERSION = '35.0-hostinger-human-voice-search';
+if (is_file(__DIR__ . '/edge_tts.php')) { require_once __DIR__ . '/edge_tts.php'; }
 const PRIVATE_DIR = __DIR__ . '/private';
 const SECRETS_FILE = PRIVATE_DIR . '/secrets.php';
 const SQLITE_FILE = PRIVATE_DIR . '/neuralog_store.sqlite';
@@ -372,6 +373,83 @@ function prune_tts_cache(int $maxFiles = 80): void {
     for ($i = 0; $i < $drop; $i++) { @unlink($files[$i]); }
 }
 
+function synth_italian_human_tts(string $text): array {
+    global $SECRETS;
+    $clean = clean_for_speech($text);
+    if ($clean === '') return ['ok' => false, 'error' => 'Testo vuoto'];
+
+    $cacheFile = TTS_CACHE_DIR . '/it_hd_' . sha1('isabella-v35|' . $clean) . '.mp3';
+    if (is_file($cacheFile) && @filesize($cacheFile) > 600) {
+        $mp3 = @file_get_contents($cacheFile);
+        if ($mp3 !== false && strlen($mp3) > 600) {
+            return [
+                'ok' => true,
+                'audioBase64' => base64_encode($mp3),
+                'mime' => 'audio/mpeg',
+                'audioMime' => 'audio/mpeg',
+                'voice' => 'it-IT-IsabellaNeural',
+                'detectedLang' => 'it',
+                'ttsTier' => 'hostinger-cache',
+                'cached' => true,
+            ];
+        }
+    }
+
+    // Tier 0 (optional automatic): ElevenLabs if configured in secrets.php
+    $elKey = trim((string)($SECRETS['elevenlabs'] ?? ''));
+    if ($elKey !== '') {
+        $elVoice = trim((string)($SECRETS['elevenlabs_voice_id'] ?? '21m00Tcm4TlvDq8ikWAM'));
+        $elUrl = 'https://api.elevenlabs.io/v1/text-to-speech/' . rawurlencode($elVoice) . '?output_format=mp3_44100_128';
+        $elRes = http_post_json($elUrl, [
+            'text' => $clean,
+            'model_id' => 'eleven_flash_v2_5',
+            'language_code' => 'it',
+            'voice_settings' => ['stability' => 0.45, 'similarity_boost' => 0.80, 'style' => 0.25],
+        ], ['xi-api-key: ' . $elKey, 'Accept: audio/mpeg'], 8);
+        if ($elRes['status'] === 200 && strlen($elRes['body']) > 800) {
+            @file_put_contents($cacheFile, $elRes['body'], LOCK_EX);
+            prune_tts_cache(120);
+            return [
+                'ok' => true,
+                'audioBase64' => base64_encode($elRes['body']),
+                'mime' => 'audio/mpeg',
+                'audioMime' => 'audio/mpeg',
+                'voice' => 'elevenlabs-it-hd',
+                'detectedLang' => 'it',
+                'ttsTier' => 'elevenlabs-hd',
+                'cached' => false,
+            ];
+        }
+    }
+
+    // Tier 1 (Primary Free Unlimited HD): Microsoft Edge Neural it-IT-IsabellaNeural (pure PHP WebSocket)
+    if (function_exists('edge_tts_synthesize_mp3')) {
+        $er = edge_tts_synthesize_mp3($clean, 'it-IT-IsabellaNeural', '+4%');
+        if (!empty($er['ok']) && !empty($er['mp3']) && strlen($er['mp3']) > 500) {
+            @file_put_contents($cacheFile, $er['mp3'], LOCK_EX);
+            prune_tts_cache(120);
+            return [
+                'ok' => true,
+                'audioBase64' => base64_encode($er['mp3']),
+                'mime' => 'audio/mpeg',
+                'audioMime' => 'audio/mpeg',
+                'voice' => 'it-IT-IsabellaNeural',
+                'detectedLang' => 'it',
+                'ttsTier' => 'edge-neural-hd',
+                'cached' => false,
+            ];
+        }
+        $edgeErr = (string)($er['error'] ?? 'edge_failed');
+    } else {
+        $edgeErr = 'edge_module_missing';
+    }
+
+    // Tier 2 (Backup): Gemini 2.5 Flash Preview TTS (short 8s timeout)
+    $gem = synth_gemini_italian_tts($text);
+    if (!empty($gem['ok'])) return $gem;
+    return ['ok' => false, 'error' => 'all_tts_failed', 'edgeError' => $edgeErr];
+}
+
 function synth_gemini_italian_tts(string $text): array {
     global $SECRETS;
     $clean = clean_for_speech($text);
@@ -412,7 +490,7 @@ function synth_gemini_italian_tts(string $text): array {
                     'voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => 'Leda']],
                 ],
             ],
-        ], [], 18);
+        ], [], 8);
         if ($res['status'] !== 200) continue;
         $j = json_decode($res['body'], true);
         $pcmB64 = (string)($j['candidates'][0]['content']['parts'][0]['inlineData']['data'] ?? '');
@@ -447,7 +525,7 @@ function classify_research_intent(string $userMsg): string {
         return 'osint';
     }
     $hasDrive = (bool)preg_match('/(mi[oeia]\b|drive|file|document|pdf|cartell|progett|libr|mircopregnolato|beway|neuralog|cortex|mycelium|81\+|sicurissimo|ai[- ]?brain|obsidian|mausbot|appunt|agenda|crm|fatturat|lead|memoria|dossier|salvat)/u', $low);
-    $hasWeb = (bool)preg_match('/(competitor|mercato|novit[aà]|2026|2025|notizi|news|online|sul web|su internet|seo|prezz|quanto costa|trend|aggiornament|confronta|oggi|ieri|meteo|chi [èe]|cos[\'’]?[èe]|quando\b|risultat|classific|legge|decreto|normativ|borsa|bitcoin|crypto|cerca\b|ultim[aei])/u', $low);
+    $hasWeb = (bool)preg_match('/(competitor|mercato|novit[aà]|2026|2025|notizi|news|online|sul web|su internet|seo|prezz|quanto costa|trend|aggiornament|confronta|oggi|ieri|meteo|chi [èe]|cos[\'’]?[èe]|quando\b|risultat|classific|legge|decreto|normativ|borsa|bitcoin|crypto|cerca\b|ultim[aei]|miglior[ei]|trovami|consigli|top\s+\d+|comprare|acquistare|recension|modell[oi]|occh?ial[ei]|smart\s*glass|smartphone|telefon|laptop|alternativ|qual\s+[èe]\s+il|quali\s+sono)/u', $low);
     if ($hasDrive && $hasWeb) return 'balanced';
     if ($hasDrive) return 'drive';
     if ($hasWeb) return 'web_fast';
@@ -470,21 +548,76 @@ function extract_drive_terms(string $msg): array {
     return $out;
 }
 
+function normalize_typos_it(string $s): string {
+    $map = [
+        '/\bochciali\b/iu' => 'occhiali',
+        '/\boccchiali\b/iu' => 'occhiali',
+        '/\bocchali\b/iu' => 'occhiali',
+        '/\binteli?g+enza\b/iu' => 'intelligenza',
+        '/\bsmatphone\b/iu' => 'smartphone',
+        '/\bmilgiori\b/iu' => 'migliori',
+        '/\bmigliorei\b/iu' => 'migliori',
+        '/\bprezi\b/iu' => 'prezzi',
+        '/\bacqistare\b/iu' => 'acquistare',
+    ];
+    return preg_replace(array_keys($map), array_values($map), $s) ?? $s;
+}
+
 function clean_web_query(string $msg, bool $stripInternal = false): string {
-    $txt = $msg;
+    $txt = normalize_typos_it($msg);
     if ($stripInternal) {
         $txt = preg_replace('/\b(mircopregnolato(?:\.it)?|neuralog|beway(?:366)?|mycelium|cortex|ai[- ]?brain|mausbot|sicurissimo|81\+|obsidian)\b/iu', ' ', $txt) ?? $txt;
     }
-    $stop = ['qual','quali','sono','cosa','dove','come','quando','fai','una','uno','un','per','con','del','della','dello','delle','degli','sul','sulla','sullo','su','nel','nella','nello','ricerca','osint','approfondita','approfondito','crea','verifica','triangola','fonti','multiple','sot','mio','mia','miei','mie','progetto','progetti','confronta','notizie','news','alla','all','che','il','la','lo','le','gli','di','da','in','al','ai','ed','e','o','sull','dell','nell','dalle','dalla'];
+    // IMPORTANT: Keep short high-signal tokens like "ai", "ar", "vr", "xr", "3d", "4k", "5g", "pc", "tv"!
+    $stop = ['qual','quali','sono','cosa','dove','come','quando','fai','una','uno','un','per','con','del','della','dello','delle','degli','sul','sulla','sullo','su','nel','nella','nello','ricerca','osint','approfondita','approfondito','crea','verifica','triangola','fonti','multiple','sot','mio','mia','miei','mie','progetto','progetti','confronta','notizie','news','alla','all','che','il','la','lo','le','gli','di','da','in','al','ed','sull','dell','nell','dalle','dalla','trovami','dimmi','dammi','cerca','puoi','vorrei'];
     $clean = preg_replace('/[^a-z0-9àèéìòù.+_-]+/u', ' ', mb_strtolower($txt, 'UTF-8')) ?? '';
     $words = preg_split('/\s+/u', trim($clean)) ?: [];
     $keep = [];
     foreach ($words as $w) {
         if (mb_strlen($w, 'UTF-8') >= 2 && !in_array($w, $stop, true)) $keep[] = $w;
-        if (count($keep) >= 6) break;
+        if (count($keep) >= 7) break;
     }
-    $q = !empty($keep) ? implode(' ', $keep) : trim($msg);
-    return substr($q, 0, 100);
+    $q = !empty($keep) ? implode(' ', $keep) : trim($txt);
+    return substr($q, 0, 110);
+}
+
+function rewrite_search_queries(string $userMsg): array {
+    global $SECRETS;
+    $fallback = clean_web_query($userMsg, false);
+    $groqKeys = array_values(array_filter($SECRETS['groq'] ?? [], fn($k) => is_string($k) && str_starts_with($k, 'gsk_')));
+    if (empty($groqKeys)) return ['q_it' => $fallback, 'q_en' => $fallback];
+    $k = $groqKeys[mt_rand(0, count($groqKeys) - 1)];
+    $res = http_post_json('https://api.groq.com/openai/v1/chat/completions', [
+        'model' => 'openai/gpt-oss-20b',
+        'temperature' => 0.0,
+        'max_tokens' => 90,
+        'response_format' => ['type' => 'json_object'],
+        'messages' => [
+            ['role' => 'system', 'content' => 'Correggi eventuali refusi e genera 2 query di ricerca web brevi ed efficaci per trovare risultati aggiornati 2025/2026. Rispondi SOLO JSON: {"q_it":"...","q_en":"..."}'],
+            ['role' => 'user', 'content' => mb_substr($userMsg, 0, 220, 'UTF-8')],
+        ],
+    ], ['Authorization: Bearer ' . $k], 3);
+    if ($res['status'] === 200) {
+        $j = json_decode($res['body'], true);
+        $txt = (string)($j['choices'][0]['message']['content'] ?? '');
+        $q = json_decode($txt, true);
+        if (is_array($q) && !empty($q['q_it'])) {
+            return [
+                'q_it' => trim(mb_substr((string)$q['q_it'], 0, 100, 'UTF-8')),
+                'q_en' => trim(mb_substr((string)($q['q_en'] ?? $q['q_it']), 0, 100, 'UTF-8')),
+            ];
+        }
+    }
+    return ['q_it' => $fallback, 'q_en' => $fallback];
+}
+
+function is_clean_source_url(string $url, string $title = ''): bool {
+    if ($url === '' || !preg_match('#^https?://#i', $url)) return false;
+    $hay = strtolower($url . ' ' . $title);
+    if (preg_match('/(xhamster|xhams|pornhub|xvideos|xnxx|redtube|youporn|chaturbate|stripchat|onlyfans|brazzers|cam4|bongacams|spankbang|\bporn\b|\bxxx\b|\bnsfw\b|hentai)/i', $hay)) {
+        return false;
+    }
+    return true;
 }
 
 function parse_rss_items(string $xml, string $sourceName, int $maxItems = 4): array {
@@ -494,52 +627,106 @@ function parse_rss_items(string $xml, string $sourceName, int $maxItems = 4): ar
     if (!preg_match_all('/<item>[\s\S]*?<\/item>/i', $xml, $matches)) {
         return ['lines' => $lines, 'sources' => $sources];
     }
-    foreach (array_slice($matches[0], 0, $maxItems) as $block) {
+    foreach (array_slice($matches[0], 0, $maxItems + 3) as $block) {
+        if (count($sources) >= $maxItems) break;
         $title = '';
+        $desc = '';
         $link = '';
         if (preg_match('/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i', $block, $tm)) {
             $title = html_entity_decode(strip_tags($tm[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $title = trim(preg_replace('/\s+/', ' ', $title) ?? '');
         }
+        if (preg_match('/<description>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/i', $block, $dm)) {
+            $desc = html_entity_decode(strip_tags($dm[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $desc = trim(preg_replace('/\s+/', ' ', $desc) ?? '');
+        }
         if (preg_match('/<link>([\s\S]*?)<\/link>/i', $block, $lm)) {
             $link = trim(html_entity_decode($lm[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
-        if ($title === '') continue;
-        $lines[] = '[' . $sourceName . '] ' . mb_substr($title, 0, 160, 'UTF-8');
-        if ($link !== '') {
-            $sources[] = ['title' => mb_substr($title, 0, 72, 'UTF-8'), 'url' => $link, 'source' => $sourceName];
+        if ($title === '' || !is_clean_source_url($link, $title)) continue;
+        $snip = $desc !== '' ? (' — ' . mb_substr($desc, 0, 180, 'UTF-8')) : '';
+        $lines[] = '[' . $sourceName . '] ' . mb_substr($title, 0, 140, 'UTF-8') . $snip;
+        $sources[] = ['title' => mb_substr($title, 0, 72, 'UTF-8'), 'url' => $link, 'source' => $sourceName];
+    }
+    return ['lines' => $lines, 'sources' => $sources];
+}
+
+function parse_ddg_html_items(string $html, int $maxItems = 5): array {
+    $lines = [];
+    $sources = [];
+    if ($html === '') return ['lines' => $lines, 'sources' => $sources];
+    $anchors = [];
+    if (preg_match_all('/<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i', $html, $am, PREG_SET_ORDER)) {
+        foreach (array_slice($am, 0, $maxItems) as $m) {
+            $href = html_entity_decode(trim($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if (preg_match('/uddg=([^&]+)/', $href, $um)) $href = rawurldecode($um[1]);
+            $title = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($m[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '');
+            if ($title !== '' && preg_match('#^https?://#i', $href)) {
+                $anchors[] = ['title' => $title, 'url' => $href];
+            }
         }
+    }
+    $snips = [];
+    if (preg_match_all('/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i', $html, $sm)) {
+        foreach (array_slice($sm[1], 0, $maxItems) as $raw) {
+            $snips[] = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($raw), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '');
+        }
+    }
+    foreach ($anchors as $i => $a) {
+        if (!is_clean_source_url($a['url'], $a['title'])) continue;
+        $host = strtolower((string)(parse_url($a['url'], PHP_URL_HOST) ?? 'web'));
+        $host = preg_replace('/^www\./', '', $host);
+        $sn = !empty($snips[$i]) ? (' — ' . mb_substr($snips[$i], 0, 200, 'UTF-8')) : '';
+        $lines[] = '[Web:' . $host . '] ' . mb_substr($a['title'], 0, 120, 'UTF-8') . $sn;
+        $sources[] = ['title' => mb_substr($a['title'], 0, 72, 'UTF-8'), 'url' => $a['url'], 'source' => $host];
     }
     return ['lines' => $lines, 'sources' => $sources];
 }
 
 function fetch_web_fast(string $query, bool $stripInternal = false): array {
-    $q = clean_web_query($query, $stripInternal);
-    if ($q === '') return ['lines' => [], 'sources' => []];
-    $enc = rawurlencode($q);
-    $slug = rawurlencode(str_replace(' ', '_', $q));
+    $qPair = $stripInternal
+        ? ['q_it' => clean_web_query($query, true), 'q_en' => clean_web_query($query, true)]
+        : rewrite_search_queries($query);
+    $qIt = $qPair['q_it'];
+    $qEn = $qPair['q_en'];
+    if ($qIt === '') return ['lines' => [], 'sources' => []];
+    $encIt = rawurlencode($qIt);
+    $encEn = rawurlencode($qEn);
+    $slug = rawurlencode(str_replace(' ', '_', $qIt));
     $res = curl_multi_get([
-        'bnews' => 'https://www.bing.com/news/search?q=' . $enc . '&format=rss&setlang=it-IT',
-        'gnews' => 'https://news.google.com/rss/search?q=' . $enc . '&hl=it&gl=IT&ceid=IT:it',
-        'wiki'  => 'https://it.wikipedia.org/api/rest_v1/page/summary/' . $slug,
-    ], 2200);
+        'bweb_it' => 'https://www.bing.com/search?q=' . $encIt . '&format=rss&setlang=it-IT&adlt=strict',
+        'bweb_en' => 'https://www.bing.com/search?q=' . $encEn . '&format=rss&setlang=en-US&adlt=strict',
+        'ddg'     => 'https://html.duckduckgo.com/html/?q=' . $encIt . '&kp=1',
+        'gnews'   => 'https://news.google.com/rss/search?q=' . $encIt . '&hl=it&gl=IT&ceid=IT:it',
+        'wiki'    => 'https://it.wikipedia.org/api/rest_v1/page/summary/' . $slug,
+    ], 3200);
     $lines = [];
     $sources = [];
-    $bn = parse_rss_items($res['bnews']['body'] ?? '', 'Bing News', 4);
-    $lines = array_merge($lines, $bn['lines']);
-    $sources = array_merge($sources, $bn['sources']);
-    $gn = parse_rss_items($res['gnews']['body'] ?? '', 'Google News', 4);
-    $lines = array_merge($lines, $gn['lines']);
-    $sources = array_merge($sources, $gn['sources']);
+    $bwIt = parse_rss_items($res['bweb_it']['body'] ?? '', 'Bing Web IT', 5);
+    $lines = array_merge($lines, $bwIt['lines']); $sources = array_merge($sources, $bwIt['sources']);
+    $ddg = parse_ddg_html_items($res['ddg']['body'] ?? '', 5);
+    $lines = array_merge($lines, $ddg['lines']); $sources = array_merge($sources, $ddg['sources']);
+    $bwEn = parse_rss_items($res['bweb_en']['body'] ?? '', 'Bing Web EN', 4);
+    $lines = array_merge($lines, $bwEn['lines']); $sources = array_merge($sources, $bwEn['sources']);
+    $gn = parse_rss_items($res['gnews']['body'] ?? '', 'Google News', 3);
+    $lines = array_merge($lines, $gn['lines']); $sources = array_merge($sources, $gn['sources']);
     if (!empty($res['wiki']['body'])) {
         $wj = json_decode($res['wiki']['body'], true);
         if (!empty($wj['extract'])) {
-            $lines[] = '[Wikipedia] ' . ($wj['title'] ?? $q) . ': ' . mb_substr((string)$wj['extract'], 0, 260, 'UTF-8');
+            $lines[] = '[Wikipedia] ' . ($wj['title'] ?? $qIt) . ': ' . mb_substr((string)$wj['extract'], 0, 260, 'UTF-8');
             $wu = (string)($wj['content_urls']['desktop']['page'] ?? '');
-            if ($wu !== '') $sources[] = ['title' => 'Wikipedia: ' . ($wj['title'] ?? $q), 'url' => $wu, 'source' => 'Wikipedia'];
+            if ($wu !== '') $sources[] = ['title' => 'Wikipedia: ' . ($wj['title'] ?? $qIt), 'url' => $wu, 'source' => 'Wikipedia'];
         }
     }
-    return ['lines' => $lines, 'sources' => $sources];
+    $deepExcerpts = fetch_deep_page_excerpts($sources, 2);
+    if (!empty($deepExcerpts)) {
+        $lines[] = '';
+        $lines[] = '=== CONTENUTO ESTRATTO DALLE PAGINE WEB ===';
+        foreach ($deepExcerpts as $ex) {
+            $lines[] = '[' . $ex['source'] . ' · PAGINA] ' . $ex['title'] . ': ' . $ex['excerpt'];
+        }
+    }
+    return ['lines' => $lines, 'sources' => $sources, 'q_it' => $qIt, 'q_en' => $qEn];
 }
 
 function fetch_osint_deep(string $query): array {
@@ -1118,7 +1305,7 @@ if ($route === 'tts' && $method === 'POST') {
     $b = read_json_body();
     $txt = trim((string)($b['text'] ?? ''));
     if ($txt === '') send_json(['ok' => false, 'error' => 'Testo vuoto'], 400);
-    $out = synth_gemini_italian_tts($txt);
+    $out = synth_italian_human_tts($txt);
     send_json($out, $out['ok'] ? 200 : 503);
 }
 
@@ -1288,8 +1475,8 @@ if ($route === 'chat' && $method === 'POST') {
     $mem0Block = mem0_recall($userMsg, 8);
     if ($mem0Block !== '') $mem0Block = "\n\n" . $mem0Block;
 
-    $voiceRule = $voiceOnly ? "\nMODALITÀ VOCE PURA: rispondi in italiano parlato naturale e fluido (2-3 frasi concise, ZERO markdown, ZERO URL letti a voce)." : '';
-    $sys = "Sei NEURALOG, Chief of Staff AI personale di Mirco Pregnolato, attiva H24 su server sovrano Hostinger anche a PC spento.{$voiceRule}\nMODALITÀ RICERCA ATTIVA: " . strtoupper($mode) . " (Drive + Memoria Episodica + Web Deep Full-Page). Rispondi in italiano chiaro, diretto e concreto basandoti SOLO sulle fonti reali qui sotto quando presenti.\n\n" . $mem['text'] . $mem0Block . $webBlock;
+    $voiceRule = $voiceOnly ? "\nMODALITÀ VOCE PURA: rispondi in italiano parlato naturale e fluido (2-4 frasi concise, ZERO markdown, ZERO URL letti a voce)." : '';
+    $sys = "Sei NEURALOG, Chief of Staff AI personale di Mirco Pregnolato, attiva H24 su server sovrano Hostinger anche a PC spento.{$voiceRule}\nMODALITÀ RICERCA ATTIVA: " . strtoupper($mode) . " (Drive + Memoria Episodica + Web Organico Reale + Full-Page).\nREGOLA FERREA ANTI-ALLUCINAZIONE: usa SOLO nomi reali di prodotti, marchi, prezzi e fatti trovati nelle fonti web qui sotto o che conosci con certezza assoluta. VIETATO inventare prodotti inesistenti. Rispondi sempre in italiano diretto, concreto e completo (per classifiche/prodotti elenca i 4-5 migliori modelli reali con punto di forza, fascia prezzo e a chi conviene).\n\n" . $mem['text'] . $mem0Block . $webBlock;
 
     $histRaw = store_get('data:messages', []);
     if (!is_array($histRaw)) $histRaw = [];

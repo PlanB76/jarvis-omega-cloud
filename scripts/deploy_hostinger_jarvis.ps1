@@ -92,9 +92,13 @@ $privHt = "Order Deny,Allow`nDeny from all`n<IfModule mod_authz_core.c>`n  Requi
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 Upload-FtpBytes "$remoteDir/private/.htaccess" ($utf8NoBom.GetBytes($privHt)) "$remoteDir/private/.htaccess"
 
-# 3. Upload /jarvis/api.php
+# 3. Upload /jarvis/api.php and /jarvis/edge_tts.php (pure PHP Neural HD TTS)
 if (-not (Test-Path $apiPhpPath)) { throw "api.php mancante: $apiPhpPath" }
 Upload-FtpBytes "$remoteDir/api.php" ([System.IO.File]::ReadAllBytes($apiPhpPath)) "$remoteDir/api.php"
+$edgePhpPath = 'B:\ai-brain-core\jarvis-cloud\hostinger\edge_tts.php'
+if (Test-Path $edgePhpPath) {
+  Upload-FtpBytes "$remoteDir/edge_tts.php" ([System.IO.File]::ReadAllBytes($edgePhpPath)) "$remoteDir/edge_tts.php"
+}
 
 # 4. Generate /jarvis/private/secrets.php strictly in memory (zero echo, zero repo write!)
 if (-not (Test-Path $vaultPath)) { throw "Vault segreti non trovato." }
@@ -112,6 +116,8 @@ $groq = New-Object System.Collections.Generic.List[string]
 $gemini = New-Object System.Collections.Generic.List[string]
 $nvidia = New-Object System.Collections.Generic.List[string]
 $openrouter = New-Object System.Collections.Generic.List[string]
+$elevenlabs = ''
+$elevenVoice = ''
 $seen = New-Object System.Collections.Generic.HashSet[string]
 
 foreach ($ln in [System.IO.File]::ReadAllLines($vaultPath)) {
@@ -132,6 +138,10 @@ foreach ($ln in [System.IO.File]::ReadAllLines($vaultPath)) {
     $nvidia.Add($v)
   } elseif ($k -match '^OPENROUTER.*KEY' -and $v.StartsWith('sk-or-') -and $v.Length -ge 24 -and $seen.Add($v) -and $openrouter.Count -lt 4) {
     $openrouter.Add($v)
+  } elseif ($k -match '^ELEVENLABS.*KEY$' -and $v.Length -ge 20) {
+    $elevenlabs = $v
+  } elseif ($k -eq 'ELEVENLABS_VOICE_ID' -and $v.Length -ge 10) {
+    $elevenVoice = $v
   }
 }
 
@@ -149,6 +159,10 @@ $secretsPhp += "  'groq' => " + (& $fmtArr $groq) + ",`n"
 $secretsPhp += "  'gemini' => " + (& $fmtArr $gemini) + ",`n"
 $secretsPhp += "  'nvidia' => " + (& $fmtArr $nvidia) + ",`n"
 $secretsPhp += "  'openrouter' => " + (& $fmtArr $openrouter) + ",`n"
+if ($elevenlabs -ne '') {
+  $secretsPhp += "  'elevenlabs' => " + (Php-Quote $elevenlabs) + ",`n"
+  if ($elevenVoice -ne '') { $secretsPhp += "  'elevenlabs_voice_id' => " + (Php-Quote $elevenVoice) + ",`n" }
+}
 $secretsPhp += "];`n"
 
 Upload-FtpBytes "$remoteDir/private/secrets.php" ($utf8NoBom.GetBytes($secretsPhp)) "$remoteDir/private/secrets.php [IN-MEMORY]"

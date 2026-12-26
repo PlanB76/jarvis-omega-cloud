@@ -820,14 +820,41 @@
         updateSendButtonUi();
       }
 
+      function splitSpeechChunks(cleanText, maxLen = 220) {
+        const sents = String(cleanText || '').match(/[^.!?]+[.!?]*/g) || [cleanText];
+        const chunks = [];
+        let cur = '';
+        for (const raw of sents) {
+          const s = raw.trim();
+          if (!s) continue;
+          if ((cur + ' ' + s).trim().length <= maxLen) {
+            cur = (cur ? cur + ' ' : '') + s;
+          } else {
+            if (cur) chunks.push(cur);
+            cur = s.length > maxLen ? s.slice(0, maxLen) : s;
+          }
+        }
+        if (cur) chunks.push(cur);
+        return chunks.slice(0, 8);
+      }
+
+      function fetchTtsChunkWithRetry(text, isLocalMode) {
+        const callOnce = () => {
+          const req = isLocalMode
+            ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice: 'it-IT-IsabellaNeural', lang: 'it' }) })
+            : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
+          return Promise.race([req, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 12000))])
+            .then((r) => (r && r.ok ? r.json() : null));
+        };
+        return callOnce()
+          .then((td) => (td?.ok && (td.audioUrl || td.audioBase64) ? td : callOnce().catch(() => null)))
+          .catch(() => callOnce().catch(() => null));
+      }
+
       function enqueueSentenceTts(sentence, gen) {
         const clean = String(sentence || '').trim();
         if (!clean || gen !== queueGen || chatMuted) return;
-        const p = fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean, voice: 'it-IT-IsabellaNeural', lang: 'it' }),
-        }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const p = fetchTtsChunkWithRetry(clean, IS_LOCAL);
         audioQueue.push({ p, text: clean });
         drainAudioQueue(gen);
       }
@@ -838,25 +865,27 @@
         isSpeaking = true;
         setStatus('◉ NEURALOG PARLA', 'speaking');
         startSpeakingPulse();
+        updateSendButtonUi();
         try {
           while (audioQueue.length > 0 && gen === queueGen) {
             const item = audioQueue.shift();
             const td = await item.p;
             if (gen !== queueGen) break;
-            const maxMs = Math.min(18000, Math.max(4500, String(item.text || '').length * 95));
+            const src = td?.ok ? (td.audioUrl || (td.audioBase64 ? `data:${td.audioMime || td.mime || 'audio/mpeg'};base64,${td.audioBase64}` : null)) : null;
+            const maxMs = Math.min(20000, Math.max(4500, String(item.text || '').length * 95));
             await new Promise((resolve) => {
               let settled = false;
               const done = () => { if (settled) return; settled = true; clearTimeout(wd); currentAudioEl = null; core?.setLipSync?.(0, 0, 0); resolve(); };
               const wd = setTimeout(done, maxMs);
-              if (td?.ok && td.audioUrl) {
+              if (src) {
                 if (window.NeuralogVoice?.playAudioSrc) {
-                  currentAudioEl = window.NeuralogVoice.playAudioSrc(td.audioUrl, {
+                  currentAudioEl = window.NeuralogVoice.playAudioSrc(src, {
                     onEnd: done,
                     onError: () => { currentAudioEl = null; speakBrowserFemale(item.text, done); },
                     onLipSync: ({ open, width, energy }) => { core?.setLipSync?.(open, width, energy); core?.setAudioLevel?.(energy); },
                   });
                 } else {
-                  const audio = new Audio(td.audioUrl);
+                  const audio = new Audio(src);
                   currentAudioEl = audio;
                   audio.onended = done;
                   audio.onerror = () => { currentAudioEl = null; speakBrowserFemale(item.text, done); };
@@ -958,15 +987,24 @@
             playNow(playSrc);
             return;
           }
-          // Always try locked Italian neural voice (it-IT-IsabellaNeural) before system TTS fallback
-          const ttsP = IS_LOCAL
-            ? fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean.slice(0, 900), voice: 'it-IT-IsabellaNeural', lang: 'it' }) })
-            : apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: clean.slice(0, 900), voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
-          Promise.race([ttsP, new Promise((_, rej) => setTimeout(() => rej(new Error('tts_timeout')), 9000))])
-            .then((r) => (r && r.ok ? r.json() : null))
+          // Progressive sentence-by-sentence HD Neural TTS queue (works on Hostinger AND local :4200 with zero robotic fallback!)
+          const chunks = splitSpeechChunks(clean, 220);
+          if (chunks.length > 1) {
+            clearTimeout(wd);
+            settled = true;
+            isSpeaking = false;
+            for (const ch of chunks) enqueueSentenceTts(ch, myGen);
+            const waitDone = () => {
+              if (myGen !== queueGen || (!playingQueue && audioQueue.length === 0)) return resolve();
+              setTimeout(waitDone, 100);
+            };
+            waitDone();
+            return;
+          }
+          fetchTtsChunkWithRetry(chunks[0] || clean.slice(0, 260), IS_LOCAL)
             .then((td) => {
               if (myGen !== queueGen || settled) return;
-              const fetchedSrc = td?.ok ? (td.audioUrl || (td.audioBase64 ? `data:${td.audioMime || 'audio/mpeg'};base64,${td.audioBase64}` : null)) : null;
+              const fetchedSrc = td?.ok ? (td.audioUrl || (td.audioBase64 ? `data:${td.audioMime || td.mime || 'audio/mpeg'};base64,${td.audioBase64}` : null)) : null;
               if (fetchedSrc) playNow(fetchedSrc);
               else speakBrowserFemale(clean, finish);
             })
@@ -1361,18 +1399,8 @@
             }
 
             if (!chatMuted) {
-              let audioB64 = d.audioBase64 || null;
-              let audioMime = d.audioMime || 'audio/mpeg';
-              if (!d.audioUrl && !audioB64) {
-                try {
-                  const tRes = await apiFetch('/api/tts', { method: 'POST', body: JSON.stringify({ text: reply, voice: 'it-IT-IsabellaNeural', lang: 'it' }) });
-                  if (tRes.ok) {
-                    const td = await tRes.json();
-                    if (td?.audioBase64) { audioB64 = td.audioBase64; audioMime = td.audioMime || 'audio/mpeg'; }
-                  }
-                } catch {}
-              }
-              await speakReply(reply, d.audioUrl || null, audioB64, audioMime);
+              // Start progressive sentence-by-sentence Edge Neural HD TTS immediately without blocking!
+              await speakReply(reply, d.audioUrl || null, d.audioBase64 || null, d.audioMime || 'audio/mpeg');
             }
           }
         } catch (e) {
