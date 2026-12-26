@@ -305,7 +305,7 @@ function edge_tts_synthesize_mp3(string $text, string $voice = 'it-IT-IsabellaNe
     if (!$fp) {
         return ['ok' => false, 'error' => "ws_connect_failed:{$errno}:{$errstr}"];
     }
-    @stream_set_timeout($fp, 5, 0);
+    @stream_set_timeout($fp, 3, 500000);
 
     $wsKey = base64_encode(random_bytes(16));
     $req = "GET {$path} HTTP/1.1\r\n"
@@ -322,16 +322,13 @@ function edge_tts_synthesize_mp3(string $text, string $voice = 'it-IT-IsabellaNe
          . "Cookie: muid={$muid};\r\n\r\n";
     @fwrite($fp, $req);
 
+    // Read HTTP 101 headers line-by-line via fgets() to eliminate 5s TCP buffer stall!
     $respHdr = '';
-    while (strpos($respHdr, "\r\n\r\n") === false && strlen($respHdr) < 8192) {
-        $ch = @fread($fp, 512);
-        if ($ch === false || $ch === '') {
-            $meta = @stream_get_meta_data($fp);
-            if (!empty($meta['timed_out']) || @feof($fp)) break;
-            usleep(3000);
-            continue;
-        }
-        $respHdr .= $ch;
+    while (strlen($respHdr) < 8192) {
+        $line = @fgets($fp, 2048);
+        if ($line === false || $line === '') break;
+        $respHdr .= $line;
+        if ($line === "\r\n" || $line === "\n") break;
     }
 
     if (strpos($respHdr, ' 101 ') === false) {
@@ -360,15 +357,16 @@ function edge_tts_synthesize_mp3(string $text, string $voice = 'it-IT-IsabellaNe
 
     $tStart = microtime(true);
     $audio = '';
-    $deadline = microtime(true) + 7.0;
+    $deadline = microtime(true) + 6.5;
     $fragOp = 0;
     $fragBuf = '';
+    $tightTimeoutSet = false;
 
     while (microtime(true) < $deadline) {
         $frame = edge_ws_recv($fp);
         if ($frame === null) break;
         $op = $frame['opcode'];
-        if ($op === 8) break; // Close
+        if ($op === 8) break; // Close immediately
         if ($op === 9) { edge_ws_send($fp, $frame['data'], 10); continue; } // Ping -> Pong
         if ($op === 10) continue; // Pong
 
@@ -389,12 +387,16 @@ function edge_tts_synthesize_mp3(string $text, string $voice = 'it-IT-IsabellaNe
         if ($op === 2 && strlen($data) > 2) {
             $hLen = unpack('n', substr($data, 0, 2))[1];
             $hdr = substr($data, 2, $hLen);
-            if (strpos($hdr, 'Path:audio') !== false) {
+            if (stripos($hdr, 'Path:audio') !== false) {
                 $audio .= substr($data, 2 + $hLen);
+                // Once audio is flowing, switch to tight 450ms read timeout so end-of-stream returns immediately!
+                if (!$tightTimeoutSet && strlen($audio) > 0) {
+                    @stream_set_timeout($fp, 0, 450000);
+                    $tightTimeoutSet = true;
+                }
             }
         } elseif ($op === 1) {
-            if (strpos($data, 'Path:turn.end') !== false) {
-                @stream_set_timeout($fp, 0, 200000);
+            if (stripos($data, 'Path:turn.end') !== false) {
                 break;
             }
         }

@@ -214,6 +214,18 @@
     }
     #replyText.placeholder { color: rgba(244, 239, 230, 0.36); text-align: center; font-size: 0.86rem; }
     #sourcesRow { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+    #replyActions {
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+    }
+    .ra-btn {
+      border: 1px solid rgba(238, 198, 132, 0.28); background: rgba(238, 198, 132, 0.08);
+      color: var(--ink); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em;
+      padding: 6px 12px; border-radius: 999px; cursor: pointer;
+      transition: background 0.18s, border-color 0.18s, color 0.18s;
+    }
+    .ra-btn:hover { background: rgba(238, 198, 132, 0.20); border-color: rgba(238, 198, 132, 0.55); }
+    .ra-btn.ok { border-color: rgba(53, 242, 160, 0.55); color: var(--ok); }
     .src-pill {
       display: inline-block; padding: 5px 11px; border-radius: 999px;
       background: rgba(240, 170, 70, 0.08); border: 1px solid rgba(240, 170, 70, 0.28);
@@ -382,6 +394,11 @@
         <div id="replyText" class="placeholder">In ascolto e pronta a scrivere in contemporanea.</div>
         <div id="mediaBox" class="hidden"></div>
         <div id="sourcesRow"></div>
+        <div id="replyActions" class="hidden">
+          <button id="raReplay" class="ra-btn" type="button">🔊 Riascolta</button>
+          <button id="raCopy" class="ra-btn" type="button">📋 Copia</button>
+          <button id="raDeep" class="ra-btn" type="button">🌐 Approfondisci</button>
+        </div>
       </div>
     </section>
   </main>
@@ -462,8 +479,8 @@
 
   <script src="./config.js?v=31.0"></script>
   <script src="./neuralog_device_bridge.js?v=27.0"></script>
-  <script src="./neuralog_voice_engine.js?v=36.0"></script>
-  <script src="./neuralog_core3d.js?v=36.0"></script>
+  <script src="./neuralog_voice_engine.js?v=37.0"></script>
+  <script src="./neuralog_core3d.js?v=37.0"></script>
   <script>
     (() => {
       const $ = (id) => document.getElementById(id);
@@ -742,6 +759,23 @@
       let sendMode = 'immediate'; // immediate | queue | redirect | switch_turn
       let pendingQueue = []; // [{ text, forceMode, redirect }]
       let lastTurnBrief = '';
+      let lastUserQuery = '';
+      let lastReplyText = '';
+
+      function applyReplyTone(txt) {
+        const s = String(txt || '').trim();
+        if (/\?\s*$/.test(s)) core?.setTone?.('question');
+        else if (/!/.test(s)) core?.setTone?.('warm');
+        else core?.setTone?.('neutral');
+      }
+
+      function showReplyActions(query, reply) {
+        if (query) lastUserQuery = String(query);
+        lastReplyText = String(reply || '').trim();
+        const bar = $('replyActions');
+        if (bar) bar.classList.toggle('hidden', !lastReplyText);
+        applyReplyTone(lastReplyText);
+      }
 
       function updateSendButtonUi() {
         const sendBtn = $('cmdSend');
@@ -1218,6 +1252,7 @@
         $('replyText').classList.remove('placeholder');
         $('replyText').textContent = fromVoice ? `« ${msg} »\n\nSto elaborando…` : (isRedirect ? `🎯 Reindirizzato: « ${msg} »\n\nSto elaborando…` : 'Sto elaborando…');
         $('sourcesRow').innerHTML = '';
+        $('replyActions')?.classList.add('hidden');
         const mb = $('mediaBox');
         if (mb) { mb.innerHTML = ''; mb.classList.add('hidden'); }
 
@@ -1354,6 +1389,7 @@
             if (d.actionData?.deviceAction) window.NeuralogDevice?.executeDeviceAction(d.actionData.deviceAction);
             renderGeneratedMedia(d.actionData?.generatedImage);
             $('replyText').textContent = reply;
+            showReplyActions(msg, reply);
             const sRow = $('sourcesRow');
             sRow.innerHTML = '';
             for (const src of (d.sources || []).slice(0, 6)) {
@@ -1413,6 +1449,7 @@
             if (d.personaColor) document.documentElement.style.setProperty('--gold', d.personaColor);
 
             $('replyText').textContent = reply;
+            showReplyActions(msg, reply);
             const sRow = $('sourcesRow');
             sRow.innerHTML = '';
             for (const src of (d.sources || []).slice(0, 6)) {
@@ -2197,6 +2234,7 @@
             $('replyText').textContent = 'Chat e coda pulite. Pronto per il prossimo comando.';
             $('replyText').classList.add('placeholder');
             $('sourcesRow').innerHTML = '';
+            $('replyActions')?.classList.add('hidden');
             return;
           }
           if (act === 'force_osint') { handleSubmitWithMode('immediate', { forceMode: 'osint' }); return; }
@@ -2212,6 +2250,25 @@
         e.preventDefault();
         closeSendMenu();
         handleSubmitWithMode();
+      });
+      $('raReplay')?.addEventListener('click', () => {
+        if (!lastReplyText) return;
+        unlockAudio();
+        applyReplyTone(lastReplyText);
+        speakReply(lastReplyText, null, null, null);
+      });
+      $('raCopy')?.addEventListener('click', async () => {
+        if (!lastReplyText) return;
+        try {
+          await navigator.clipboard.writeText(lastReplyText);
+          const b = $('raCopy');
+          if (b) { b.textContent = '✓ Copiato'; b.classList.add('ok'); setTimeout(() => { b.textContent = '📋 Copia'; b.classList.remove('ok'); }, 1800); }
+        } catch {}
+      });
+      $('raDeep')?.addEventListener('click', () => {
+        if (!lastUserQuery) return;
+        if (isBusy || isSpeaking) stopAllGenerationAndVoice(false);
+        sendQuery(lastUserQuery, false, { forceMode: 'osint' });
       });
       updateSendButtonUi();
 

@@ -11,7 +11,7 @@
  */
 declare(strict_types=1);
 
-const NEURALOG_VERSION = '35.0-hostinger-human-voice-search';
+const NEURALOG_VERSION = '37.0-hostinger-perfection';
 if (is_file(__DIR__ . '/edge_tts.php')) { require_once __DIR__ . '/edge_tts.php'; }
 const PRIVATE_DIR = __DIR__ . '/private';
 const SECRETS_FILE = PRIVATE_DIR . '/secrets.php';
@@ -683,6 +683,57 @@ function parse_ddg_html_items(string $html, int $maxItems = 5): array {
     return ['lines' => $lines, 'sources' => $sources];
 }
 
+function rank_and_filter_web_results(array $lines, array $sources, string $qIt, string $qEn): array {
+    $rawTokens = preg_split('/\s+/u', mb_strtolower($qIt . ' ' . $qEn, 'UTF-8')) ?: [];
+    $tokens = [];
+    foreach ($rawTokens as $tok) {
+        $t = preg_replace('/[^a-z0-9àèéìòù]/u', '', $tok) ?? '';
+        if (mb_strlen($t, 'UTF-8') >= 2 && !in_array($t, ['migliori','migliore','best','top','sul','mercato','2025','2026','guida','italy','italia','the','for','and'], true)) {
+            $tokens[$t] = true;
+        }
+    }
+    $tokList = array_keys($tokens);
+    if (empty($tokList)) return ['lines' => $lines, 'sources' => $sources];
+
+    $wantsAi = isset($tokens['ai']) || isset($tokens['smart']) || isset($tokens['intelligenza']);
+    $scoredSrc = [];
+    foreach ($sources as $s) {
+        $hay = mb_strtolower(($s['title'] ?? '') . ' ' . ($s['source'] ?? '') . ' ' . ($s['url'] ?? ''), 'UTF-8');
+        $sc = 0;
+        foreach ($tokList as $t) {
+            if (str_contains($hay, $t)) $sc += 2;
+        }
+        if ($wantsAi && preg_match('/\b(ai|smart|meta|ray[- ]?ban|ar|xr|intelligenza|even realities|rayneo|viture|xreal|rokid|oakley|solos|halliday)\b/iu', $hay)) {
+            $sc += 3;
+        }
+        if ($wantsAi && preg_match('/\b(da sole|lusso|firmati)\b/iu', $hay) && !preg_match('/\b(ai|smart|meta|intelligenza|ar)\b/iu', $hay)) {
+            $sc -= 5;
+        }
+        $scoredSrc[] = ['score' => $sc, 'item' => $s];
+    }
+    usort($scoredSrc, fn($a, $b) => $b['score'] <=> $a['score']);
+    $filteredSrc = [];
+    foreach ($scoredSrc as $row) {
+        if ($row['score'] > 0 || count($filteredSrc) < 4) $filteredSrc[] = $row['item'];
+    }
+
+    $scoredLines = [];
+    foreach ($lines as $ln) {
+        $hay = mb_strtolower($ln, 'UTF-8');
+        $sc = 0;
+        foreach ($tokList as $t) { if (str_contains($hay, $t)) $sc += 2; }
+        if ($wantsAi && preg_match('/\b(ai|smart|meta|ray[- ]?ban|ar|xr|intelligenza|rayneo|viture|xreal|rokid|oakley)\b/iu', $hay)) $sc += 3;
+        if ($wantsAi && preg_match('/\b(da sole|lusso|firmati)\b/iu', $hay) && !preg_match('/\b(ai|smart|meta|intelligenza|ar)\b/iu', $hay)) $sc -= 5;
+        $scoredLines[] = ['score' => $sc, 'line' => $ln];
+    }
+    usort($scoredLines, fn($a, $b) => $b['score'] <=> $a['score']);
+    $filteredLines = [];
+    foreach ($scoredLines as $row) {
+        if ($row['score'] > 0 || count($filteredLines) < 5) $filteredLines[] = $row['line'];
+    }
+    return ['lines' => array_slice($filteredLines, 0, 14), 'sources' => array_slice($filteredSrc, 0, 8)];
+}
+
 function fetch_web_fast(string $query, bool $stripInternal = false): array {
     $qPair = $stripInternal
         ? ['q_it' => clean_web_query($query, true), 'q_en' => clean_web_query($query, true)]
@@ -718,6 +769,9 @@ function fetch_web_fast(string $query, bool $stripInternal = false): array {
             if ($wu !== '') $sources[] = ['title' => 'Wikipedia: ' . ($wj['title'] ?? $qIt), 'url' => $wu, 'source' => 'Wikipedia'];
         }
     }
+    $ranked = rank_and_filter_web_results($lines, $sources, $qIt, $qEn);
+    $lines = $ranked['lines'];
+    $sources = $ranked['sources'];
     $deepExcerpts = fetch_deep_page_excerpts($sources, 2);
     if (!empty($deepExcerpts)) {
         $lines[] = '';
@@ -1496,7 +1550,7 @@ if ($route === 'chat' && $method === 'POST') {
     evolve_from_turn($userMsg, $finalReply, $mode, $allSources);
     mem0_extract_and_upsert($userMsg, $finalReply, $mode);
 
-    send_json([
+    $payload = [
         'ok' => true,
         'reply' => $finalReply,
         'persona' => 'neuralog',
@@ -1510,7 +1564,18 @@ if ($route === 'chat' && $method === 'POST') {
         'searchMs' => $searchMs,
         'evolutionActive' => true,
         'sources' => $allSources,
-    ]);
+    ];
+    // Ultra-fast inline voice for short spoken replies (saves 1 full HTTP/TLS round-trip!)
+    if ($voiceOnly && mb_strlen($finalReply, 'UTF-8') <= 260) {
+        $inlineTts = synth_italian_human_tts($finalReply);
+        if (!empty($inlineTts['ok']) && !empty($inlineTts['audioBase64'])) {
+            $payload['audioBase64'] = $inlineTts['audioBase64'];
+            $payload['audioMime'] = $inlineTts['audioMime'] ?? 'audio/mpeg';
+            $payload['voice'] = $inlineTts['voice'] ?? 'it-IT-IsabellaNeural';
+            $payload['ttsTier'] = $inlineTts['ttsTier'] ?? 'edge-neural-hd';
+        }
+    }
+    send_json($payload);
 }
 
 if ($route === 'neuralog/evolution/status' && $method === 'GET') {

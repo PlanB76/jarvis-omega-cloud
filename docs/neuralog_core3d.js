@@ -244,6 +244,7 @@
     uniform float uSmile;
     uniform float uCheekRaise;
     uniform float uEyeSquint;
+    uniform float uPupilDilate;
     uniform float uVision;
     uniform float uYaw;
     uniform vec3 uPrimary;
@@ -294,11 +295,12 @@
       vec2 shiftedUv = uv - gazeShift * eyeMask;
       vec3 eyeCol = texture2D(uTex, clamp(shiftedUv, 0.002, 0.998)).rgb;
 
-      // Locate shifted iris center for luminous bionic tint + catchlight
+      // Locate shifted iris center for luminous bionic tint + catchlight + live pupil dilation
       vec2 irisPos = center + gazeShift;
       float id = length((uv - irisPos) / vec2(IRIS_R, IRIS_R));
       float irisRing = smoothstep(0.32, 0.52, id) * (1.0 - smoothstep(0.76, 0.98, id));
-      float innerPupil = 1.0 - smoothstep(0.24, 0.38, id);
+      float pupilR = 0.24 + clamp(uPupilDilate, 0.0, 1.0) * 0.11;
+      float innerPupil = 1.0 - smoothstep(pupilR, pupilR + 0.12, id);
 
       if (eyeMask > 0.001) {
         // Subtle luminous bionic sapphire/state iris enhancement
@@ -306,6 +308,8 @@
         float radialFiber = 0.5 + 0.5 * sin(atan(uv.y - irisPos.y, uv.x - irisPos.x) * 26.0 + uTime * 0.8 * side);
         float irisBoost = irisRing * eyeMask * (0.28 + 0.20 * radialFiber) * (0.45 + 0.55 * luma);
         eyeCol = mix(eyeCol, eyeCol + uIrisColor * 0.72, irisBoost * 0.75);
+        // Subtle attentive pupil dilation (natural human micro-response)
+        eyeCol *= (1.0 - innerPupil * eyeMask * clamp(uPupilDilate, 0.0, 1.0) * 0.42);
         // Deepen limbal ring for crystal-clear cinematic gaze
         float limbal = smoothstep(0.74, 0.88, id) * (1.0 - smoothstep(0.92, 1.04, id)) * eyeMask;
         eyeCol *= (1.0 - limbal * 0.38);
@@ -721,6 +725,7 @@
       uSmile: gl.getUniformLocation(prog, 'uSmile'),
       uCheekRaise: gl.getUniformLocation(prog, 'uCheekRaise'),
       uEyeSquint: gl.getUniformLocation(prog, 'uEyeSquint'),
+      uPupilDilate: gl.getUniformLocation(prog, 'uPupilDilate'),
       uVision: gl.getUniformLocation(prog, 'uVision'),
       uPrimary: gl.getUniformLocation(prog, 'uPrimary'),
       uSecondary: gl.getUniformLocation(prog, 'uSecondary'),
@@ -770,6 +775,7 @@
         gl.uniform1f(locs.uSmile, u.smile);
         gl.uniform1f(locs.uCheekRaise, u.cheekRaise);
         gl.uniform1f(locs.uEyeSquint, u.eyeSquint);
+        gl.uniform1f(locs.uPupilDilate, u.pupilDilate);
         gl.uniform1f(locs.uVision, u.vision);
         gl.uniform3fv(locs.uPrimary, u.primary);
         gl.uniform3fv(locs.uSecondary, u.secondary);
@@ -844,6 +850,7 @@
     let targetLipEnergy = 0, smoothLipEnergy = 0;
     let prevEnergyForProsody = 0, lastEmphasisTs = 0, speakingActiveMs = 0, lastPauseBlinkTs = 0;
     let browEmphasisL = 0, browEmphasisR = 0, cheekRaise = 0, eyeSquint = 0;
+    let tone = 'neutral', pupilDilate = 0.22;
     let visionActive = false, smoothVision = 0;
 
     // Gaze & head tracking
@@ -1075,10 +1082,15 @@
         nextSaccadeTs = ts + 1400 + Math.random() * 2400;
       }
       const extActive = ts - externalGazeTs < 4500;
-      const gxTgt = clamp((extActive ? externalGazeX : saccadeX) + (state === 'thinking' ? 0.22 : 0), -1, 1);
-      const gyTgt = clamp((extActive ? externalGazeY : saccadeY) + (state === 'thinking' ? -0.18 : 0), -1, 1);
+      // Attentive eye-contact while speaking: gently pulls gaze toward user with organic micro-saccades
+      const baseGx = extActive ? (state === 'speaking' ? externalGazeX * 0.45 : externalGazeX) : saccadeX;
+      const baseGy = extActive ? (state === 'speaking' ? externalGazeY * 0.45 : externalGazeY) : saccadeY;
+      const gxTgt = clamp(baseGx + (state === 'thinking' ? 0.22 : 0), -1, 1);
+      const gyTgt = clamp(baseGy + (state === 'thinking' ? -0.18 : 0), -1, 1);
       gazeX = lerp(gazeX, gxTgt, 0.11);
       gazeY = lerp(gazeY, gyTgt, 0.11);
+      const pupilTgt = state === 'listening' ? 0.62 : (state === 'speaking' ? (0.34 + smoothLipEnergy * 0.35) : (tone === 'warm' ? 0.55 : 0.22));
+      pupilDilate = lerp(pupilDilate, clamp(pupilTgt, 0.08, 0.92), 0.08);
 
       // Organic head rotation (yaw/pitch/roll) + nod & shake gestures
       const idleYaw = Math.sin(t * 0.46) * 0.058;
@@ -1101,12 +1113,16 @@
         gestureYaw = Math.sin(p * Math.PI * 4.0) * env * 0.11 * shakeStrength;
       }
 
-      // Context-aware gentle Duchenne smile + cheek raise + warm lower-eyelid squint
-      const baseSmile = state === 'listening' ? 0.48 : (state === 'idle' ? 0.26 : (state === 'speaking' ? (0.16 + smoothLipEnergy * 0.24) : 0.04));
+      // Context-aware gentle Duchenne smile + tone expression (neutral | question | warm | focus)
+      const toneSmileBonus = tone === 'warm' ? 0.28 : (tone === 'question' ? 0.12 : (tone === 'focus' ? -0.12 : 0));
+      const baseSmile = clamp((state === 'listening' ? 0.48 : (state === 'idle' ? 0.26 : (state === 'speaking' ? (0.16 + smoothLipEnergy * 0.24) : 0.04))) + toneSmileBonus, 0, 1);
       smoothSmile = lerp(smoothSmile, Math.max(baseSmile, targetSmile), 0.09);
       targetSmile = lerp(targetSmile, baseSmile, 0.03);
       cheekRaise = lerp(cheekRaise, clamp(smoothSmile * 0.78 + (browEmphasisL + browEmphasisR) * 24, 0, 1), 0.10);
       eyeSquint = lerp(eyeSquint, clamp(smoothSmile * 0.58 + (state === 'listening' ? 0.12 : 0), 0, 0.85), 0.09);
+      const toneRoll = tone === 'question' ? 0.032 : 0;
+      const toneBrowL = tone === 'question' ? 0.0046 : (tone === 'focus' ? -0.0028 : 0);
+      const toneBrowR = tone === 'question' ? 0.0012 : (tone === 'focus' ? -0.0028 : 0);
 
       if (!dragging) {
         dragOffX *= 0.988;
@@ -1114,7 +1130,7 @@
       }
       headRotY = lerp(headRotY, clamp(gazeX * 0.17 + idleYaw + dragOffY + gestureYaw, -0.34, 0.34), 0.09);
       headRotX = lerp(headRotX, clamp(gazeY * 0.10 + idlePitch + speakNod + dragOffX + gesturePitch, -0.22, 0.22), 0.11);
-      const roll = Math.sin(t * 0.39) * 0.015 + listenTilt;
+      const roll = Math.sin(t * 0.39) * 0.015 + listenTilt + toneRoll;
       const breath = Math.sin(t * 1.45) * 0.5 + 0.5;
 
       // Blink state machine
@@ -1215,12 +1231,13 @@
           blink: blinkVal,
           gazeX,
           gazeY,
-          browL: curPal.browLift + browEmphasisL + (nodTimer > 0 ? 0.0038 : 0) + browBreath,
-          browR: curPal.browLift + browEmphasisR + (nodTimer > 0 ? 0.0032 : 0) + browBreath * 0.85,
+          browL: curPal.browLift + browEmphasisL + toneBrowL + (nodTimer > 0 ? 0.0038 : 0) + browBreath,
+          browR: curPal.browLift + browEmphasisR + toneBrowR + (nodTimer > 0 ? 0.0032 : 0) + browBreath * 0.85,
           browTilt: curPal.browTilt,
           smile: smoothSmile,
           cheekRaise,
           eyeSquint,
+          pupilDilate,
           vision: smoothVision,
           primary: rgbNorm(curPal.primary),
           secondary: rgbNorm(curPal.secondary),
@@ -1283,6 +1300,10 @@
       nod(strength = 1.0, count = 2) { triggerNod(strength, count); },
       shake(strength = 1.0) { triggerShake(strength); },
       setSmile(amount = 0.4) { targetSmile = clamp(Number(amount) || 0, 0, 1); },
+      setTone(nextTone = 'neutral') {
+        const ok = ['neutral', 'question', 'warm', 'focus'];
+        tone = ok.includes(nextTone) ? nextTone : 'neutral';
+      },
       setLipSync(open, widthArg = 0, energy = 0, roundArg = 0, fricArg = 0) {
         targetLipOpen = clamp(Number(open) || 0, 0, 1);
         targetLipWidth = clamp(Number(widthArg) || 0, -1, 1);
@@ -1306,11 +1327,13 @@
       },
       getDebugInfo() {
         return {
-          version: '36.0',
+          version: '37.0',
           webglActive: Boolean(glAvatar),
           imgReady,
           imgSize: imgReady ? [avatarImg.naturalWidth, avatarImg.naturalHeight] : [0, 0],
           state,
+          tone,
+          pupilDilate: Number(pupilDilate.toFixed(3)),
           lipOpen: Number(smoothLipOpen.toFixed(3)),
           lipRound: Number(smoothLipRound.toFixed(3)),
           lipFric: Number(smoothLipFric.toFixed(3)),

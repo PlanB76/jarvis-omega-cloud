@@ -1071,11 +1071,16 @@
             an.getByteFrequencyData(freq);
             an.getByteTimeDomainData(timeData);
             let sq = 0;
+            let zc = 0;
+            let prevS = (timeData[0] - 128) / 128;
             for (let i = 0; i < timeData.length; i++) {
               const v = (timeData[i] - 128) / 128;
               sq += v * v;
+              if ((v >= 0 && prevS < 0) || (v < 0 && prevS >= 0)) zc++;
+              prevS = v;
             }
             const rms = Math.sqrt(sq / timeData.length);
+            const zcr = zc / timeData.length;
             // Adaptive noise gate: true pauses between words/commas close lips cleanly!
             if (rms < 0.016) {
               try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
@@ -1096,11 +1101,13 @@
             const bOpen = openN ? openB / openN : 0;
             const bMid = midN ? mid / midN : 0;
             const bHigh = hiN ? hi / hiN : 0;
-            // 4-band formant -> viseme mapping
-            const open = clamp01(bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09);
+            // 4-band formant + Zero-Crossing Rate -> surgical A/E/I/O/U/S/F/V/T viseme mapping
+            const zcrBoost = zcr > 0.16 ? clamp01((zcr - 0.16) * 3.8) : 0;
+            const fric = clamp01((bHigh * 2.0 - bOpen * 0.5) * 1.15 + zcrBoost * 0.62) * (energy > 0.06 ? 1 : 0);
+            const rawOpen = bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09;
+            const open = clamp01(rawOpen * (1 - zcrBoost * 0.38));
             const round = clamp01((bLow * 1.45 - bMid * 0.85) * 1.4) * (open > 0.08 ? 1 : 0);
-            const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65));
-            const fric = clamp01((bHigh * 2.1 - bOpen * 0.55) * 1.25) * (energy > 0.08 ? 1 : 0);
+            const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65 + zcrBoost * 0.18));
             try { onLipSync({ open, width, round, fric, energy }); } catch {}
             lipRafId = requestAnimationFrame(tick);
           };
@@ -1166,9 +1173,10 @@
             if (audio.paused || audio.ended) return stopFb();
             an.getByteFrequencyData(freq);
             an.getByteTimeDomainData(timeData);
-            let sq = 0;
-            for (let i = 0; i < timeData.length; i++) { const v = (timeData[i] - 128) / 128; sq += v * v; }
+            let sq = 0; let zc = 0; let prevS = (timeData[0] - 128) / 128;
+            for (let i = 0; i < timeData.length; i++) { const v = (timeData[i] - 128) / 128; sq += v * v; if ((v >= 0 && prevS < 0) || (v < 0 && prevS >= 0)) zc++; prevS = v; }
             const rms = Math.sqrt(sq / timeData.length);
+            const zcr = zc / timeData.length;
             if (rms < 0.016) {
               try { onLipSync({ open: 0, width: 0, round: 0, fric: 0, energy: 0 }); } catch {}
             } else {
@@ -1183,10 +1191,11 @@
               }
               const bLow = lowN ? low / lowN : 0; const bOpen = openN ? openB / openN : 0;
               const bMid = midN ? mid / midN : 0; const bHigh = hiN ? hi / hiN : 0;
-              const open = clamp01(bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09);
+              const zcrBoost = zcr > 0.16 ? clamp01((zcr - 0.16) * 3.8) : 0;
+              const fric = clamp01((bHigh * 2.0 - bOpen * 0.5) * 1.15 + zcrBoost * 0.62) * (energy > 0.06 ? 1 : 0);
+              const open = clamp01((bOpen * 1.95 + bLow * 0.55 + energy * 0.35 - 0.09) * (1 - zcrBoost * 0.38));
               const round = clamp01((bLow * 1.45 - bMid * 0.85) * 1.4) * (open > 0.08 ? 1 : 0);
-              const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65));
-              const fric = clamp01((bHigh * 2.1 - bOpen * 0.55) * 1.25) * (energy > 0.08 ? 1 : 0);
+              const width = Math.max(-0.65, Math.min(0.85, (bMid * 1.35 - bLow * 0.72) * 1.65 + zcrBoost * 0.18));
               try { onLipSync({ open, width, round, fric, energy }); } catch {}
             }
             fbRaf = requestAnimationFrame(loop);
@@ -1234,6 +1243,7 @@
       vadActive,
       mode: liveActive ? 'gemini-live' : (vadActive ? 'groq-vad' : 'off'),
       audioState: sharedAudioCtx?.state || 'none',
+      baseLatency: Number((sharedAudioCtx?.baseLatency || 0).toFixed(4)),
       micLabel: (liveTrack || micTrack)?.label || '',
       isRecording: liveActive || isRecording,
       lastRms,
